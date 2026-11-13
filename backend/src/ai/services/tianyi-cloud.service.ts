@@ -6,7 +6,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Blob } from 'node:buffer';
+import { lookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
+import { Agent, FormData, fetch as undiciFetch, type RequestInit } from 'undici';
 import { getDeploymentBrand } from '../../config/deployment-brand';
 
 export const TIANYI_SEEDANCE_TASK_PREFIX = 'tianyi-seedance:';
@@ -17,6 +20,26 @@ export type TianyiSeedanceModelVersion = '2.0' | '2.5';
 const tianyiDirectDispatcher = new Agent({
   connect: { timeout: 30_000 },
 });
+
+const nonPublicImageAddresses = new BlockList();
+for (const [address, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24],
+  ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3],
+] as const) nonPublicImageAddresses.addSubnet(address, prefix, 'ipv4');
+const publicImageIpv6 = new BlockList();
+publicImageIpv6.addSubnet('2000::', 3, 'ipv6');
+nonPublicImageAddresses.addSubnet('2001::', 23, 'ipv6');
+nonPublicImageAddresses.addSubnet('2001:db8::', 32, 'ipv6');
+nonPublicImageAddresses.addSubnet('2002::', 16, 'ipv6');
+
+function isPublicImageAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return !nonPublicImageAddresses.check(address, 'ipv4');
+  return family === 6 && publicImageIpv6.check(address, 'ipv6') &&
+    !nonPublicImageAddresses.check(address, 'ipv6');
+}
 
 /**
  * 91model OpenAI 兼容生图 size：仅使用常见合法档位（字母 x）。
@@ -256,7 +279,7 @@ export class TianyiCloudService {
       init.headers && typeof init.headers === 'object' && !(init.headers instanceof Headers)
         ? (init.headers as Record<string, string>)
         : undefined;
-    const body = typeof init.body === 'string' ? init.body : undefined;
+    const body = init.body ?? undefined;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const controller = new AbortController();
@@ -462,7 +485,7 @@ export class TianyiCloudService {
    * Linglong gpt-image-2：对齐 91model 文档。
    * 文生图 POST /v1/images/generations，body：model/prompt/n/size（勿传 response_format）。
    * 文档明确：response_format 不支持，**只以 b64_json 输出图片**。
-   * 图生图/编辑 POST /v1/images/edits（公网 image / images）。
+   * 图生图/编辑 POST /v1/images/edits，先下载远程引用，再以 multipart 文件上传。
    */
   async generateGptImage2(params: {
     prompt: string;
@@ -506,22 +529,39 @@ export class TianyiCloudService {
       ? params.images
           .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
           .map((u) => u.trim())
-          .filter((u) => this.isPublicHttpImageUrl(u))
       : [];
+    if (imageList.some((url) => !this.isPublicHttpImageUrl(url))) {
+      throw new BadRequestException('参考图需要可访问的远程 HTTP(S) 图片 URL');
+    }
+    if (imageList.length > 16) {
+      throw new BadRequestException('参考图最多支持 16 张');
+    }
 
     const hasImages = imageList.length > 0;
+    let body: string | FormData = JSON.stringify(payload);
     if (hasImages) {
-      if (imageList.length === 1) {
-        payload.image = imageList[0];
-      } else {
-        payload.images = imageList;
+      const downloadBudget = { remaining: 50 * 1024 * 1024 };
+      const form = new FormData();
+      for (const [key, value] of Object.entries(payload)) {
+        form.append(key, String(value));
+      }
+      for (let index = 0; index < imageList.length; index += 1) {
+        const file = await this.downloadGptImage2Input(imageList[index], `参考图 ${index + 1}`, downloadBudget);
+        form.append(
+          imageList.length === 1 ? 'image' : 'image[]',
+          file.blob,
+          `image-${index + 1}.${file.extension}`,
+        );
       }
       if (typeof params.mask === 'string' && params.mask.trim()) {
         const mask = params.mask.trim();
-        if (this.isPublicHttpImageUrl(mask)) {
-          payload.mask = mask;
+        if (!this.isPublicHttpImageUrl(mask)) {
+          throw new BadRequestException('蒙版需要可访问的远程 HTTP(S) 图片 URL');
         }
+        const file = await this.downloadGptImage2Input(mask, '蒙版', downloadBudget);
+        form.append('mask', file.blob, `mask.${file.extension}`);
       }
+      body = form;
     }
 
     // 文生图 → generations；图生图/编辑 → edits（文档分端点）
@@ -536,9 +576,10 @@ export class TianyiCloudService {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.seedanceApiKey}`,
-        'Content-Type': 'application/json',
+        // multipart 的 boundary 由 undici 生成，不能手写 Content-Type。
+        ...(!hasImages ? { 'Content-Type': 'application/json' } : {}),
       },
-      body: JSON.stringify(payload),
+      body,
     });
 
     if (!response.ok) {
@@ -592,7 +633,76 @@ export class TianyiCloudService {
     };
   }
 
-  /** 91model 只能拉公网 http(s)；拒绝 localhost / 相对路径 / data / blob */
+  private async downloadGptImage2Input(
+    url: string,
+    label: string,
+    budget: { remaining: number },
+  ): Promise<{ blob: Blob; extension: string }> {
+    const hostname = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    const addresses = await lookup(hostname, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(({ address }) => !isPublicImageAddress(address))) {
+      throw new BadRequestException(`${label}仅支持公网图片地址`);
+    }
+    // 固定本次校验过的 DNS 结果，避免下载时再次解析造成 DNS rebinding。
+    const dispatcher = new Agent({ connect: {
+      timeout: 30_000,
+      lookup: (_hostname, options, callback) => {
+        const address = addresses[0];
+        if (options.all) callback(null, addresses);
+        else callback(null, address.address, address.family);
+      },
+    } });
+    try {
+      // 不携带网关凭证；超时覆盖下载响应体，禁止重定向到未校验的地址。
+      const response = await undiciFetch(url, {
+        dispatcher,
+        signal: AbortSignal.timeout(30_000),
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new BadRequestException(`${label}下载失败: HTTP ${response.status}`);
+      }
+      const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      const extensions: Record<string, string> = {
+        'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
+      };
+      const extension = mimeType && extensions[mimeType];
+      if (!extension) {
+        await response.body?.cancel();
+        throw new BadRequestException(`${label}未返回支持的图片文件（PNG/JPEG/WebP/GIF）`);
+      }
+      const maxBytes = 10 * 1024 * 1024;
+      const chunks: Uint8Array[] = [];
+      let bytes = 0;
+      const assertDownloadSize = (size: number) => {
+        if (size > maxBytes) throw new BadRequestException(`${label}图片超过 10MB 限制`);
+        if (size > budget.remaining) throw new BadRequestException('参考图和蒙版合计超过 50MB 限制');
+      };
+      try {
+        assertDownloadSize(Number(response.headers.get('content-length')) || 0);
+        if (response.body) {
+          for await (const chunk of response.body) {
+            bytes += chunk.byteLength;
+            assertDownloadSize(bytes);
+            chunks.push(chunk);
+          }
+        }
+      } catch (error) {
+        if (!response.body?.locked) await response.body?.cancel().catch(() => {});
+        throw error;
+      }
+      if (!bytes) {
+        throw new BadRequestException(`${label}图片文件为空`);
+      }
+      budget.remaining -= bytes;
+      return { blob: new Blob(chunks, { type: mimeType }), extension };
+    } finally {
+      await dispatcher.close();
+    }
+  }
+
+  /** 仅接收远程 http(s) 引用；拒绝 localhost / 相对路径 / data / blob。 */
   private isPublicHttpImageUrl(value: string): boolean {
     const trimmed = value.trim();
     if (!/^https?:\/\//i.test(trimmed)) return false;
