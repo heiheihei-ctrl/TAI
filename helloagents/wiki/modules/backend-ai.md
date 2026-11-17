@@ -12,8 +12,9 @@
 - `volc-enhance-video` 相关后端入口已移除，不再对外暴露增强任务创建/轮询接口。
 - **工作流 Agent**：`POST /api/ai/workflow-chat`（DeepSeek 规划 prompt + Flow 图，SSE；生图由前端节点 Run）。需配置 `DEEPSEEK_API_KEY`。详见 `frontend/docs/22-工作流Agent.md`。
 - **Linglong / Seedance（91model.ai）**：仅当 `DEPLOYMENT_BRAND=linglong` 时，Seedance 新建/查询走 `TIANYI_SEEDANCE_BASE_URL`（默认 `https://91model.ai`）：`POST/GET /v1/contents/generations/tasks`。钥匙填 `TIANYI_SEEDANCE_API_KEY`。仅支持 **2.0 / 2.5**（`TIANYI_SEEDANCE_20_MODEL=doubao-seedance-2-0`，`TIANYI_SEEDANCE_25_MODEL=doubao-seedance-2-5`）。面板保留 Seedance + **GPT-Image-2** + 免费节点（无 Seedream）。历史 `tianyi-seedance:` 任务仍可查询。
-- **Linglong / GPT-Image-2（91model.ai）**：文生图 `POST /v1/images/generations`，请求体对齐文档：**仅** `model` / `prompt` / `n` / `size`（`auto` 或 `1024x1024`/`1536x1024`/`1024x1536`）；**不要传 `response_format`**（文档写明不支持，**只以 `b64_json` 输出**）。后端优先解析 `data[].b64_json` → `imageData` → 本地/OSS 落盘。图生图走 `POST /v1/images/edits`。TAI 仍走 ToAPIs。积分：相对 TAI 价 **上浮 85%**（×1.85）。
+- **Linglong / GPT-Image-2（91model.ai）**：文生图 `POST /v1/images/generations`，请求体对齐文档：**仅** `model` / `prompt` / `n` / `size`（`auto` 或 `1024x1024`/`1536x1024`/`1024x1536`）；**不要传 `response_format`**（文档写明不支持，**只以 `b64_json` 输出**）。后端优先解析 `data[].b64_json` → `imageData` → 本地/OSS 落盘。图生图走 `POST /v1/images/edits`，使用 **multipart 文件上传**：后端下载传入的远程参考图原始字节，单图字段 `image`、多图字段 `image[]`，蒙版为文件字段 `mask`；不能把 URL 字符串放进 JSON 发给 edits，否则上游返回 `URL image source is not supported by openai multipart edit`。下载失败或无效引用直接报错，不降级为文生图；文件仅用于请求内存态，设计 JSON 仍只存远程引用。TAI 仍走 ToAPIs。积分：相对 TAI 价 **上浮 85%**（×1.85）。
 - **Linglong / 91model 出站网络**：`TianyiCloudService` **直连** `91model.ai`，**不**使用 ToAPIs 的 `API_PROXY_URL` / 全局 `HTTP(S)_PROXY`。可选 `TIANYI_HTTP_TIMEOUT_MS`（默认 180000）。
+- **Linglong / 图生图素材下载**：仅允许解析到公网的 HTTP(S) 地址，连接固定已校验 DNS 结果，禁止重定向且不携带网关凭证。下载超时 30 秒，参考图最多 16 张，单文件最多 10MB、参考图与蒙版合计最多 50MB；流式读取校验实际字节数，超限直接终止。
 - **Linglong / 星辰 TokenHub（Seedream）**：已下线；不再走 `ai.ctaigw.cn` 生图。
 
 ## 关键文件
@@ -25,6 +26,7 @@
 - `backend/src/ai/providers/*`：图像/文本供应商适配。
 
 ## 注意事项
+- ToAPIs 已下线 `nano_banana` / `nano_banana_2` / `nano_banana_pro`：后端通过 `banana-image-model.ts` 分别转换为 `gemini-2.5-flash-image-preview` / `gemini-3.1-flash-image-preview` / `gemini-3-pro-image-preview`。图片请求入口在路由、计费前规范化，Banana 与 Nano2 出站也兼容旧 ID；现有默认模型已使用新 ID，无需批量改写历史画布。
 - Seedance 官方/尊享线路优先读取 `DOUBAO_API_KEY`，未配置或为空时兼容 `ARK_API_KEY`；不再使用内置旧密钥。两者均已配置时仍以 `DOUBAO_API_KEY` 为准，更新密钥应同步检查两项并重启所有后端实例；仅在控制台创建新密钥不会替换进程中的旧值。
 - 阿里云内容审核独立于 ToAPIs 模型调用。**`DEPLOYMENT_BRAND=linglong` 时整条审核链路关闭**（不请求 green-cip）。TAI 下审核 SDK 连接/读取超时默认 10/30 秒，可通过 `ALIYUN_GREEN_CONNECT_TIMEOUT_MS` / `ALIYUN_GREEN_READ_TIMEOUT_MS` 配置（1000–120000ms）；文本连接超时仅重试一次，不重试鉴权/业务错误，不改变审核开关、拦截结果或既有失败策略。
 - AI 对话框文本请求前端等待 120 秒；Banana 文本通道预算 115 秒，ToAPIs 主备各 55 秒，预留返回时间，超时通过 AbortSignal 取消在途请求。GPT-6 文本模型固定基础价 10 积分，其他文本模型沿用原有定价；部署反向代理的读取超时需覆盖 120 秒。

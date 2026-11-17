@@ -5,6 +5,8 @@ All notable changes to this knowledge base will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning (knowledge-base versioning).
 
 ## [Unreleased]
+- 按模型下线通知兼容迁移旧请求 ID：`nano_banana` → `gemini-2.5-flash-image-preview`、`nano_banana_2` → `gemini-3.1-flash-image-preview`、`nano_banana_pro` → `gemini-3-pro-image-preview`；覆盖图片请求入口、Banana 与 Nano2 出站请求，现有默认 Gemini ID 和 UI 名称保持不变。
+- 修复玲珑 GPT-Image-2 图生图参考图 URL 被上游拒绝：后端下载参考图/蒙版原始字节并以 multipart 文件上传，支持单图、多图；保留文生图 JSON 协议，下载失败时阻止提交，补充出站请求回归测试。
 - GPT 2.5 节点默认模型切换为 gpt-image-2.5-flare-official，同步生成请求、积分预估及前后端默认节点配置。
 - 按供应商下线通知将 GPT-Image-2.5 sunburst/flare 的 vip 型号兼容迁移到 official；同步节点默认配置、前端请求和报价、后端路由及同步图片解析，保留原积分公式。
 - 移除已取消的免费用户图片/视频日、月次数限制：生成前兼容检查不再查询或拦截，个人及团队预扣积分移除配额检查，保留正常余额校验、扣费和交易记录。
