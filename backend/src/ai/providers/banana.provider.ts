@@ -6,6 +6,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../prisma/prisma.service";
 import { getDeploymentBrand } from "../../config/deployment-brand";
+import { normalizeBananaImageModel } from "../services/banana-image-model";
 import {
   IAIProvider,
   ImageGenerationRequest,
@@ -403,7 +404,7 @@ export class BananaProvider implements IAIProvider {
   private normalizeModelName(model: string): string {
     // 绉婚櫎banana-鍓嶇紑锛岀‘淇滱PI鑳借瘑鍒ā鍨嬪悕绉?
     // banana-gemini-2.5-flash-image-preview -> gemini-2.5-flash-image-preview
-    return model.startsWith("banana-") ? model.substring(7) : model;
+    return normalizeBananaImageModel(model.startsWith("banana-") ? model.substring(7) : model);
   }
 
   private normalizeLegacyImageModel(model: string): string {

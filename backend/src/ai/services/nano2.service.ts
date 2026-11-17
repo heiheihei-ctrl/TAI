@@ -1,4 +1,5 @@
 import { isGptImage25Model, normalizeGptImage25Model } from './gpt-image-25-model';
+import { normalizeBananaImageModel } from './banana-image-model';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { apimartRequest, buildToapisUrl, formatToapisHttpError, getApimartProxySummary, getToapisApiKey } from '../../utils/apimartHttpClient';
@@ -185,7 +186,9 @@ export class Nano2Service {
     }
 
     const payload: Record<string, any> = {
-      model: normalizeGptImage25Model(request.model || 'gemini-3.1-flash-image-preview'),
+      model: normalizeBananaImageModel(
+        normalizeGptImage25Model(request.model || 'gemini-3.1-flash-image-preview'),
+      ),
       prompt: request.prompt,
       size: request.size || '1:1',
       n: request.n || 1,

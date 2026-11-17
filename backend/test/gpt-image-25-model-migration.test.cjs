@@ -29,6 +29,7 @@ test('outbound requests normalize both aliases and accept synchronous official r
       buildToapisUrl: p => 'https://example.com'+p, getToapisApiKey: () => 'test', getApimartProxySummary: () => '',
     };
     if (name === './gpt-image-25-model') return { normalizeGptImage25Model, isGptImage25Model };
+    if (name === './banana-image-model') return require('../src/ai/services/banana-image-model');
     if (name.includes('toapisHttpClient')) return { getToapisApiBaseUrl: () => 'https://example.com' };
     if (name.includes('upstreamImageTask.util')) return {
       extractUpstreamImageTaskId: () => '', extractUpstreamImageUrl: d => d.data[0].url,

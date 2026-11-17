@@ -1,4 +1,5 @@
 import { assertActiveSeedanceRequest } from './services/seedance-retirement';
+import { normalizeBananaImageModel } from './services/banana-image-model';
 import {
   Body,
   Controller,
@@ -1654,7 +1655,7 @@ export class AiController {
 
   private resolveImageModel(providerName: string | null, requestedModel?: string): string {
     const rawModel = requestedModel?.trim();
-    const model = rawModel;
+    const model = rawModel ? normalizeBananaImageModel(rawModel) : rawModel;
     if (model?.length) {
       this.logger.debug(`[${providerName || 'default'}] Using requested model: ${model}`);
       return model;
