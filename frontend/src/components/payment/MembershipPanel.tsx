@@ -1017,6 +1017,9 @@ const MembershipPanel: React.FC<MembershipPanelProps> = ({
                           <p className={cn("mt-2 text-xs leading-relaxed", isWhite ? "text-slate-500" : "text-zinc-500")}>
                             切换支付方式会自动刷新付款码。支付成功后自动更新会员状态。
                           </p>
+                          <p className={cn("mt-2 text-xs leading-relaxed", isWhite ? "text-rose-700" : "text-rose-300")}>
+                            月卡积分有30天周期，到期未续费剩余积分刷新为0。
+                          </p>
                         </div>
 
                         <div className="mb-5 grid grid-cols-2 gap-2">
