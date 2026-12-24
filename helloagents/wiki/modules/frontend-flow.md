@@ -38,7 +38,8 @@
 - Switching model in global settings or AI dialog now emits a flow-wide sync event that bulk-updates related flow nodes (`generate`, `generatePro`, `generatePro4`, `analysis`, `textChat`) to the selected tier for quick consistency.
 - Analysis node model routing now aligns with Text Chat model mapping (Fast/Pro/Ultra -> text multimodal models) instead of image-generation model mapping.
 - Video nodes (`Seedance/Kling/Vidu/Wan/Sora2`) no longer hard-code running progress to `30%`; they now rely on the shared `GenerationProgressBar` simulated ramp (5 minutes to 95%, then 100% on success).
-- Image generation nodes (`Generate/GeneratePro/GenerateReference/Midjourney/Nano2/Seedream5/ViewAngle`) now use the same simulated progress strategy with a shorter `60s` ramp to `95%` (then `100%` on success) via `GenerationProgressBar.simulateDurationMs`.
+- TAI 已下线 Seedream 5.0 节点。历史画板可查看和发送该节点已生成的图片，新建节点请使用 Seedream 5.0 Pro。
+- Image generation nodes (`Generate/GeneratePro/GenerateReference/Midjourney/Nano2/Seedream5Pro/ViewAngle`) now use the same simulated progress strategy with a shorter `60s` ramp to `95%` (then `100%` on success) via `GenerationProgressBar.simulateDurationMs`.
 
 ## 2026-04-21 Update
 - Fixed legacy edge reconnection on project reopen: historical `sourceHandle` values such as `image` / `image1` / `image-1` are now normalized to current ids (`img` / `img1`) during Flow edge hydration/serialization.
@@ -305,6 +306,34 @@ Flow 节点拖拽支持与其他节点进行边�?中心吸附，并显示对�
 - 普通路线积分按「平台价(元) × 1.2 × 100」向上取整，矩阵：`low=4/8/9`、`medium=29/63/80`、`high=114/251/318`（对应 `1K/2K/4K`）。
 - 尊享路线（`stable` / `gpt-image-2-official`）质量选项与计价保持不变。
 
-## 2026-09-28 Update
-- Linglong 面板开放 `gptImage2`（与 Seedance / 免费节点并列）；运行时强制模型 `gpt-image-2`、`imageRoute=normal`，不附带 ToAPIs 专用字段（background、moderation、outputFormat 等）；后端只按 91model 文档字段组 `/v1/images/generations` 请求体。TAI 仍走 ToAPIs `gpt-image-2-official`。
-- `shouldHideForeignFlowNode` 在 linglong 下对 `gptImage2` 放行，避免 `VITE_SHOW_FOREIGN_NODES=false` 时误藏。
+## 玲珑部署的天亿马模型
+
+TAI 前端在 `VITE_DEPLOYMENT_BRAND=linglong` 时显示以下模型选项。TAI 后端在 `DEPLOYMENT_BRAND=linglong` 时将对应节点请求路由到天亿马。登录身份不影响模型选择和路由。
+
+| 节点 | 天亿马模型 |
+| --- | --- |
+| 文字对话 | `deepseek-v4-pro-0813`、`glm-5.2` |
+| Seedream 4.5 / 5 Pro | `doubao-seedream-4-5-251128`、`doubao-seedream-5-0-pro-260628` |
+| Nano Banana | `gemini-nano-banana-2.1` |
+| GPT Image 2 | `gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` |
+| Seedance / MiniMax | `doubao-seedance-2-0-260128`、`doubao-seedance-2-5-260628`、`MiniMax-H3` |
+
+后端按分组选择凭据。密钥只保存在后端运行环境，禁止写入前端构建变量和公开节点配置。
+
+| 分组 | 密钥变量 | 对应节点 | 经核验的可选型号清单 |
+| --- | --- | --- | --- |
+| default | `TYM_API_KEY` | 文字、Seedream、MiniMax H3 | `TYM_ENABLED_MODELS` |
+| SD-T | `TYM_SD_T_API_KEY` | Seedance 2.0、2.5 的提交与轮询 | `TYM_SD_T_ENABLED_MODELS` |
+| official | `TYM_OFFICIAL_API_KEY` | GPT Image 2.6 两款和 Nano Banana 2.1 | `TYM_OFFICIAL_ENABLED_MODELS` |
+
+玲珑生产后端配置 `TYM_SITE=global`，目录、文字、图片、视频提交及轮询均使用 `https://www.tokentym.com`。未设置时使用国内站。切站必须同步更换三组密钥并清空旧站清单。画布保留原 ID，国际站 Seedream 5 Pro、4.5 分别映射到 `dola-seedream-5-0-pro-260628`、`seedream-4-5-251128`，Seedance 2.0 和 2.5 的 `doubao-` 前缀映射为 `dreamina-`。国际站没有 H3 时保留未开通状态，不替换旧任务模型。
+
+各组清单留空时，后端使用对应密钥查询当前站点 `/v1/models`，每组独立缓存五分钟。若显式配置逗号分隔的模型 ID，清单仅对该组生效。填写清单不授予上游调用权限。未配置专用密钥时沿用旧版单密钥配置。专用密钥被拒绝时，不会改用其他分组重试。
+
+GPT Image 2.6 两个型号通过 `/v1/images/generations` 生成图片。带参考图时使用 `/v1/images/edits`，以 multipart 文件传递参考图和可选蒙版。下载公网参考图时固定解析地址，禁止重定向，单张最多 10 MB，合计最多 50 MB。
+
+玲珑生产环境将三个分组的固定清单留空。后端启动时可用 `TYM_LAST_KNOWN_MODELS`、`TYM_SD_T_LAST_KNOWN_MODELS`、`TYM_OFFICIAL_LAST_KNOWN_MODELS` 记录各组已核验的卡片，轮换密钥时应同步更新或清空。首次查询成功后使用上游返回的当前清单，401 或 403 会清空该组缓存。历史清单只用于离线编辑。
+
+面板展示 10 个型号。`enabled` 表示可添加到画布，`canGenerate` 表示已通过目录检查，实际生成结果仍取决于上游。平台暂时无法连接时，已核验的卡片显示「平台连接失败」，允许添加和编辑，后端在预扣积分或创建任务前返回 503。没有可用历史清单时，待核实的卡片也显示连接失败并禁用。面板打开期间每 30 秒重试，关闭后停止。已知无权限的型号显示「未开通」，不能从卡片或快捷连线创建。视频复用现有节点的积分配置与任务轮询入口。已提交的视频任务继续使用原分组轮询。
+
+历史项目与本地工具保留。旧平台的提交和查询均已移除，历史视频任务不会再请求旧平台。其他品牌继续使用原有模型配置。

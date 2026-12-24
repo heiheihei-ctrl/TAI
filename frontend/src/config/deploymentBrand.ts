@@ -2,7 +2,7 @@ export type DeploymentBrand = 'tai' | 'linglong';
 
 const RUNTIME_BRAND_STORAGE_KEY = 'tanva-runtime-deployment-brand';
 
-function readEnvDeploymentBrand(): DeploymentBrand {
+export function getConfiguredDeploymentBrand(): DeploymentBrand {
   const raw = String(import.meta.env.VITE_DEPLOYMENT_BRAND || 'tai').trim().toLowerCase();
   if (raw === 'linglong') return 'linglong';
   return 'tai';
@@ -22,7 +22,7 @@ export function getDeploymentBrand(): DeploymentBrand {
   } catch {
     // ignore
   }
-  return readEnvDeploymentBrand();
+  return getConfiguredDeploymentBrand();
 }
 
 /** 登录页切换身份时写入；`tai` 会清除运行时覆盖。 */

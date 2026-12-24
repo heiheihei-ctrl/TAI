@@ -10,6 +10,7 @@ import { parseFlowImageAssetRef } from "@/services/flowImageAssetStore";
 import { useFlowImageAssetUrl } from "@/hooks/useFlowImageAssetUrl";
 import { toRenderableImageSrc } from "@/utils/imageSource";
 import { useLocaleText } from "@/utils/localeText";
+import { isLinglongRestrictedPalette } from "@/config/linglongPalette";
 import {
   flowImagePreviewWell,
   flowLetterboxBackground,
@@ -48,6 +49,7 @@ type NodeData = {
   googleImageSearch?: boolean;
   model?: string;
   modelProvider?: string;
+  linglongImageModel?: "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst";
   maxReferenceImages?: number;
   nodeConfigKey?: string;
   nodeConfigNameZh?: string;
@@ -299,7 +301,8 @@ function Nano2NodeInner({ id, data, selected }: Props) {
     resolutionOptions[0] ||
     "1K";
   const isGptImage2Node = resolvedNodeType === "gptImage2";
-  const showGptImage2QualitySelector = isGptImage2Node;
+  const isLinglongGptImage = isGptImage2Node && isLinglongRestrictedPalette();
+  const showGptImage2QualitySelector = isGptImage2Node && !isLinglongGptImage;
   const gptImage2QualityOptions =
     isGptImage25Node ? GPT_IMAGE_25_QUALITY_OPTIONS : bananaImageRoute === "stable"
       ? GPT_IMAGE_2_STABLE_QUALITY_OPTIONS
@@ -913,6 +916,22 @@ function Nano2NodeInner({ id, data, selected }: Props) {
         </div>
       ) : null}
 
+      {isLinglongGptImage && (
+        <label className="mb-2 block text-xs">
+          {lt("图像模型", "Image model")}
+          <select
+            className="nodrag mt-1 block w-full rounded border px-2 py-1"
+            value={data.linglongImageModel ??
+              (bananaImageRoute === "stable" ? "gpt-image-2.6-sunburst" : "gpt-image-2.6-flare")}
+            onChange={(event) => window.dispatchEvent(new CustomEvent("flow:updateNodeData", {
+              detail: { id, patch: { linglongImageModel: event.target.value } },
+            }))}
+          >
+            <option value="gpt-image-2.6-flare">GPT Image 2.6 Flare</option>
+            <option value="gpt-image-2.6-sunburst">GPT Image 2.6 Sunburst</option>
+          </select>
+        </label>
+      )}
       {showGptImage2QualitySelector ? (
         <div className='video-dropdown' style={{ marginBottom: 8, position: "relative" }}>
           <label style={{ display: "block", fontSize: 12, color: "#6b7280", marginBottom: 2 }}>

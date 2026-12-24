@@ -5,6 +5,15 @@ All notable changes to this knowledge base will be documented in this file.
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning (knowledge-base versioning).
 
 ## [Unreleased]
+### Changed
+- TAI 下线 Seedream 5.0 工作流节点的添加和运行入口，历史画板仍可查看和发送已生成图片。
+- 玲珑后端支持天亿马国际站，保留既有画布模型 ID，并按站点转换图片和视频型号。
+- 玲珑三个分组均按官方目录动态更新。离线时已核验的卡片可继续编辑，提交前拦截无法确认的生成请求。
+- 玲珑 GPT Image 2.6 文生图改用天亿马图片生成接口，有参考图时使用 multipart 编辑接口。
+- 玲珑节点面板区分天亿马连接故障和模型未开通。打开面板时自动重试暂时无法读取的分组。
+- 天亿马按 default、SD-T、official 分组读取授权型号。Seedance 提交与轮询共用 SD-T 凭据，GPT Image 2.6 与 Nano Banana 2.1 使用 official 凭据。
+- 玲珑后端提交前复用节点面板的天亿马开通名单，旧工作流中的未开通型号在预扣积分或创建任务前返回「未开通」。
+- 玲珑部署的工作流面板按天亿马令牌权限显示十个模型，快捷连线仅列出已启用模型，移除旧平台提交和轮询。
 - 按模型下线通知兼容迁移旧请求 ID：`nano_banana` → `gemini-2.5-flash-image-preview`、`nano_banana_2` → `gemini-3.1-flash-image-preview`、`nano_banana_pro` → `gemini-3-pro-image-preview`；覆盖图片请求入口、Banana 与 Nano2 出站请求，现有默认 Gemini ID 和 UI 名称保持不变。
 - 修复玲珑 GPT-Image-2 图生图参考图 URL 被上游拒绝：后端下载参考图/蒙版原始字节并以 multipart 文件上传，支持单图、多图；保留文生图 JSON 协议，下载失败时阻止提交，补充出站请求回归测试。
 - GPT 2.5 节点默认模型切换为 gpt-image-2.5-flare-official，同步生成请求、积分预估及前后端默认节点配置。

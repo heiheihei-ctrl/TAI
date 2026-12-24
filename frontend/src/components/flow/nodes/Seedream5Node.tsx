@@ -9,8 +9,6 @@ import { useFlowImageAssetUrl } from "@/hooks/useFlowImageAssetUrl";
 import { toRenderableImageSrc } from "@/utils/imageSource";
 import { useLocaleText } from "@/utils/localeText";
 import { flowImagePreviewWell, flowLetterboxBackground, useFlowNodeDarkTheme } from "./flowNodeDarkTheme";
-import RunCreditBadge from "./RunCreditBadge";
-import { useImageNodeCreditsPreview } from "../hooks/useImageNodeCreditsPreview";
 import FlowResizableNodeShell from "./FlowResizableNodeShell";
 import { useFlowNodeConfigTitle } from "../utils/nodeConfigTitle";
 
@@ -29,7 +27,6 @@ type Props = {
     managedModelKey?: string;
     vendorKey?: string;
     platformKey?: string;
-    onRun?: (id: string) => void;
     onSend?: (id: string) => void;
     boxW?: number;
     boxH?: number;
@@ -123,19 +120,6 @@ function Seedream5Node({ id, data, selected }: Props) {
   const hasImageInput = imageInputCount > 0;
   // 尺寸模式：有 prompt 且无 image 输入时，支持选择具体像素尺寸
   const usePixelSizeMode = hasPromptInput && !hasImageInput;
-  const { credits: backendCredits, available: nodeAvailable } = useImageNodeCreditsPreview({
-    nodeType: "seedream5",
-    aiProvider: "seedream5",
-    imageSize: rawSizeValue,
-    referenceImageCount: imageInputCount,
-    managedModelKey: data.managedModelKey,
-    vendorKey: data.vendorKey,
-    platformKey: data.platformKey,
-    enabled: true,
-  });
-  const resolvedRunCredits =
-    typeof backendCredits === "number" ? backendCredits : data.creditsPerCall;
-
   const borderColor = selected ? "#2563eb" : "#e5e7eb";
   const boxShadow = selected
     ? "0 0 0 2px rgba(37,99,235,0.12)"
@@ -158,10 +142,6 @@ function Seedream5Node({ id, data, selected }: Props) {
     },
     [id]
   );
-
-  const onRun = React.useCallback(() => {
-    data.onRun?.(id);
-  }, [data, id]);
 
   const onSend = React.useCallback(() => {
     data.onSend?.(id);
@@ -234,38 +214,9 @@ function Seedream5Node({ id, data, selected }: Props) {
           >
             <HelpCircle size={14} />
           </button>
-          <button
-            onClick={onRun}
-            disabled={status === "running" || !nodeAvailable}
-            className='run-btn-with-credit'
-            style={{
-              fontSize: 12,
-              padding: "4px 8px",
-              background:
-                status === "running" || !nodeAvailable ? "#e5e7eb" : "#111827",
-              color: status === "running" || !nodeAvailable ? "#6b7280" : "#fff",
-              borderRadius: 6,
-              border: "none",
-              cursor:
-                status === "running" || !nodeAvailable ? "not-allowed" : "pointer",
-            }}
-            title={
-              !nodeAvailable
-                ? lt("国际版暂不可用", "Unavailable in international edition")
-                : undefined
-            }
-          >
-            {status === "running" ? (
-              <span className='run-text-trigger'>Running...</span>
-            ) : !nodeAvailable ? (
-              <span className='run-text-trigger'>N/A</span>
-            ) : (
-              <>
-                <span className='run-text-trigger'>Run</span>
-                <RunCreditBadge credits={resolvedRunCredits} runButton available={nodeAvailable} />
-              </>
-            )}
-          </button>
+          <span className="text-xs text-gray-500">
+            {lt("已下线，请使用 Pro", "Retired. Use Pro.")}
+          </span>
           <button
             onClick={onSend}
             disabled={images.length === 0}

@@ -9,6 +9,7 @@ import {
   type Edge,
 } from 'reactflow';
 import { aiImageService } from '@/services/aiImageService';
+import { isLinglongRestrictedPalette } from '@/config/linglongPalette';
 import { contextManager } from '@/services/contextManager';
 import { useAIChatStore, getTextModelForProvider } from '@/stores/aiChatStore';
 import { resolveTextFromSourceNode } from '../utils/textSource';
@@ -37,6 +38,7 @@ type Props = {
     boxH?: number;
     sizeVersion?: number;
     modelProvider?: FlowModelProvider;
+    linglongTextModel?: string;
     creditsPerCall?: number;
   };
   selected?: boolean;
@@ -49,6 +51,10 @@ const MIN_NODE_HEIGHT = 260;
 const LEGACY_NODE_HEIGHT = 540;
 const NODE_VERTICAL_PADDING = 24;
 const MAX_TEXT_CHAT_PROMPT_LENGTH = 6000;
+const LINGLONG_TEXT_MODELS = [
+  { model: 'deepseek-v4-pro-0813', label: 'DeepSeek V4 Pro' },
+  { model: 'glm-5.2', label: 'GLM 5.2' },
+] as const;
 
 const buildNodeRequestPrompt = (rawPrompt: string): string => {
   const contextualPrompt = contextManager.buildContextPrompt(rawPrompt);
@@ -85,10 +91,12 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
     () => resolveFlowModelProvider(data.modelProvider, aiProvider),
     [aiProvider, data.modelProvider]
   );
-  const textModel = React.useMemo(
-    () => getTextModelForProvider(effectiveProvider),
-    [effectiveProvider]
-  );
+  const isLinglong = isLinglongRestrictedPalette();
+  const linglongTextModel = isLinglong
+    ? LINGLONG_TEXT_MODELS.find((option) => option.model === data.linglongTextModel) ??
+      LINGLONG_TEXT_MODELS[0]
+    : undefined;
+  const textModel = linglongTextModel?.model ?? getTextModelForProvider(effectiveProvider);
   const providerToggleOptions = React.useMemo<Array<{
     value: FlowModelProvider;
     label: string;
@@ -187,6 +195,7 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
   const resolvedRunCredits = backendCredits ?? data.creditsPerCall;
 
   const normalizedTitle = React.useMemo(() => {
+    if (linglongTextModel && data.title === data.nodeConfigNameEn) return linglongTextModel.label;
     const custom = typeof data.title === 'string' ? data.title.trim() : '';
     const configZh = typeof data.nodeConfigNameZh === 'string' ? data.nodeConfigNameZh.trim() : '';
     const configEn = typeof data.nodeConfigNameEn === 'string' ? data.nodeConfigNameEn.trim() : '';
@@ -194,7 +203,7 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
       return custom;
     }
     return configEn || configZh || custom || DEFAULT_TITLE;
-  }, [data.title, data.nodeConfigNameZh, data.nodeConfigNameEn]);
+  }, [data.title, data.nodeConfigNameZh, data.nodeConfigNameEn, linglongTextModel]);
   const [title, setTitle] = React.useState<string>(normalizedTitle);
   const [titleDraft, setTitleDraft] = React.useState<string>(normalizedTitle);
   const [isEditingTitle, setIsEditingTitle] = React.useState(false);
@@ -259,7 +268,7 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
   const status: TextChatStatus = data.status || 'idle';
   const errorText = data.error || '';
   const responseText = typeof data.responseText === 'string' ? data.responseText : '';
-  const enableWebSearch = data.enableWebSearch ?? globalWebSearchEnabled;
+  const enableWebSearch = !isLinglong && (data.enableWebSearch ?? globalWebSearchEnabled);
   const contentRef = React.useRef<HTMLDivElement | null>(null);
 
   const incomingTexts = React.useMemo(() => {
@@ -548,7 +557,7 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
                         }),
                   }}
                 >
-                  {currentProviderOption.label}
+                  {linglongTextModel?.label ?? currentProviderOption.label}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -560,7 +569,19 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
                 <DropdownMenuLabel className='px-3 py-2 text-[11px] uppercase tracking-wide text-slate-400 dark:!text-slate-400'>
                   {lt('模型切换', 'Model switch')}
                 </DropdownMenuLabel>
-                {providerToggleOptions.map((option) => {
+                {isLinglong && LINGLONG_TEXT_MODELS.map(({ model, label }) => (
+                  <DropdownMenuItem
+                    key={model}
+                    onPointerDownCapture={stopFlowPan}
+                    onSelect={() => window.dispatchEvent(new CustomEvent('flow:updateNodeData', {
+                      detail: { id, patch: { linglongTextModel: model } },
+                    }))}
+                  >
+                    {label}
+                    {linglongTextModel?.model === model && <Check className='ml-2 h-3.5 w-3.5' />}
+                  </DropdownMenuItem>
+                ))}
+                {!isLinglong && providerToggleOptions.map((option) => {
                   const isActive = currentProviderValue === option.value;
                   return (
                     <DropdownMenuItem
@@ -680,7 +701,7 @@ const TextChatNode: React.FC<Props> = ({ id, data, selected }) => {
         </div>
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: themePalette.checkboxText }}>
-          <input type="checkbox" checked={enableWebSearch} onChange={toggleWebSearch} />
+          <input type="checkbox" checked={enableWebSearch} disabled={isLinglong} onChange={toggleWebSearch} />
           {lt('启用联网搜索', 'Enable web search')}
         </label>
 

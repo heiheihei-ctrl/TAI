@@ -23,6 +23,10 @@ import { AiService } from './ai.service';
 import { ImageGenerationService, ImageGenerationResult } from './image-generation.service';
 import { BackgroundRemovalService } from './services/background-removal.service';
 import { ImageTaskService } from './services/image-task.service';
+import { generateTymText, isTymTextModel } from './services/tym-text';
+import { assertTymModelEnabled } from './services/tym-catalog';
+import { generateTymImage, resolveTymImageModel } from './services/tym-image';
+import { getDeploymentBrand } from '../config/deployment-brand';
 import { AIProviderFactory } from './ai-provider.factory';
 import { ApiKeyOrJwtGuard } from '../auth/guards/api-key-or-jwt.guard';
 import { ToolSelectionRequestDto } from './dto/tool-selection.dto';
@@ -3422,7 +3426,9 @@ export class AiController {
         `[generate-image] provider rerouted by web search: ${requestedProviderName} -> ${providerName}`
       );
     }
-    const model = this.resolveImageModel(providerName, dto.model);
+    const tymModel = resolveTymImageModel(requestedProviderName || '', dto.model);
+    if (tymModel) await assertTymModelEnabled(tymModel);
+    const model = tymModel ?? this.resolveImageModel(providerName, dto.model);
     const serviceType = this.getImageGenerationServiceType(model, providerName || undefined);
     const normalizedImageUrlsForProvider = this.normalizeImageUrlsForUpstream(
       (dto.imageUrls || []).filter(
@@ -3432,7 +3438,9 @@ export class AiController {
     );
 
     // 检查是否使用自定义 API Key（gemini 和 gemini-pro 都支持）
-    const customApiKey = this.isGeminiProvider(providerName) ? await this.getUserCustomApiKey(req) : null;
+    const customApiKey = !tymModel && this.isGeminiProvider(providerName)
+      ? await this.getUserCustomApiKey(req)
+      : null;
     const skipCredits = !!customApiKey;
     const requestedOutputImageCount =
       dto.batchMode && Number.isFinite(Number(dto.batchCount))
@@ -3510,10 +3518,20 @@ export class AiController {
               this.logger.warn(`[generate-image] 重试生成第 ${attempt}/${maxAttempts} 次`);
             }
 
-            if (providerName && providerName !== 'gemini-pro') {
-
-              const provider = this.factory.getProvider(dto.model, providerName);
-              const result = await provider.generateImage({
+            if (tymModel || (providerName && providerName !== 'gemini-pro')) {
+              const result = tymModel
+                ? {
+                    success: true,
+                    error: undefined,
+                    data: {
+                      ...await generateTymImage({
+                        ...dto, model: tymModel, imageUrls: normalizedImageUrlsForProvider,
+                      }),
+                      metadata: {},
+                      textResponse: '',
+                    },
+                  }
+                : await this.factory.getProvider(dto.model, providerName || undefined).generateImage({
                 prompt: dto.prompt,
                 model,
                 imageOnly: dto.imageOnly,
@@ -4368,6 +4386,10 @@ export class AiController {
   async textChat(@Body() dto: TextChatDto, @Req() req: any) {
     const providerName = dto.aiProvider && dto.aiProvider !== 'gemini' ? dto.aiProvider : null;
     const billingTag = dto.billingTag === 'prompt_optimize' ? 'prompt_optimize' : 'text_chat';
+    const tymModel = getDeploymentBrand() === 'linglong' && billingTag === 'text_chat'
+      ? isTymTextModel(dto.model) ? dto.model : 'deepseek-v4-pro-0813'
+      : null;
+    if (tymModel) await assertTymModelEnabled(tymModel);
     const serviceType: ServiceType =
       billingTag === 'prompt_optimize' ? 'gemini-prompt-optimize' : 'gemini-text';
     const bananaRoute = this.resolveBananaImageRouteFromProviderOptions(
@@ -4377,13 +4399,16 @@ export class AiController {
     const model =
       billingTag === 'prompt_optimize' && bananaRoute !== 'stable'
         ? 'gemini-2.5-flash-official'
-        : this.resolveTextModel(providerName, dto.model);
+        : tymModel ?? this.resolveTextModel(providerName, dto.model);
 
     // 检查是否使用自定义 API Key（gemini 和 gemini-pro 都支持）
-    const customApiKey = this.isGeminiProvider(providerName) ? await this.getUserCustomApiKey(req) : null;
+    const customApiKey = !tymModel && this.isGeminiProvider(providerName)
+      ? await this.getUserCustomApiKey(req)
+      : null;
     const skipCredits = !!customApiKey;
 
     return this.withCredits(req, serviceType, model, async () => {
+      if (tymModel) return generateTymText(tymModel, dto.prompt);
       if (providerName && providerName !== 'gemini-pro') {
 
         const provider = this.factory.getProvider(model, providerName);
@@ -5415,6 +5440,9 @@ export class AiController {
       effectiveDto.seedanceModel = effectiveDto.managedModelKey === 'seedance-2.0' ? 'seedance-2.0' : 'seedance-2.5';
     }
 
+    if (effectiveDto.provider === 'doubao' && getDeploymentBrand() === 'linglong') {
+      await this.videoProviderService.checkTymVideoAccess(effectiveDto);
+    }
     // Whitelist/admin users can skip watermark for doubao provider.
     if (effectiveDto.provider === 'doubao') {
       const skipWatermark = await this.canSkipWatermark(req);
@@ -6951,7 +6979,9 @@ export class AiController {
     const traceId = this.getTraceId(req);
     const parentRequestId = this.getRequestId(req);
     const providerName = dto.aiProvider && dto.aiProvider !== 'gemini' ? dto.aiProvider : null;
-    const model = this.resolveImageModel(providerName, dto.model);
+    const tymModel = resolveTymImageModel(providerName || '', dto.model);
+    if (tymModel) await assertTymModelEnabled(tymModel);
+    const model = tymModel ?? this.resolveImageModel(providerName, dto.model);
 
     // 创建任务
     const task = await this.imageTaskService.createTask(

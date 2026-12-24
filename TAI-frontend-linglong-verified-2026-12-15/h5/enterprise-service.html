@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="天宫 TAI 企业版 — 面向建筑、教育、影视、内容创作行业的产业级 AIGC 数字化解决方案。" />
+  <title>天宫 TAI · 企业版服务</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700;900&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
+  <style>
+    :root {
+      --primary: #1a1a2e;
+      --accent: #38bdf8;
+      --accent-deep: #0ea5e9;
+      --text-main: #4a4a4a;
+      --text-sub: #9c9c9c;
+      --bg-main: #ffffff;
+      --bg-gray: #f8f9fa;
+      --border: #e5e7eb;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+      --shadow-hover: 0 8px 40px rgba(0, 0, 0, 0.1);
+      --max-w: 520px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #060b18;
+      color: var(--text-main);
+      line-height: 1.6;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    a {
+      text-decoration: none;
+      color: inherit;
+    }
+
+    /* ===== Header / Nav ===== */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: #060b18;
+    }
+
+    .header-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--primary);
+    }
+
+    .logo img {
+      width: 68px;
+    }
+
+    .nav-btn {
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* ===== Stats ===== */
+    .stats-section {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 24px 16px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .stats-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 8px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      transition: transform 0.3s, box-shadow 0.3s;
+    }
+
+    .stats-card:active {
+      transform: scale(0.98);
+    }
+
+    .stats-icon {
+      width: 40px;
+      height: 40px;
+      margin: 0 auto 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      font-size: 18px;
+    }
+
+    .stats-icon.blue {
+      background: #e0f2fe;
+    }
+
+    .stats-icon.orange {
+      background: #fef3c7;
+    }
+
+    .stats-icon.green {
+      background: #d1fae5;
+    }
+
+    .stats-num {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--primary);
+      line-height: 1.2;
+    }
+
+    .stats-label {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-top: 4px;
+    }
+
+    /* ===== Section ===== */
+    .section {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 12px 16px;
+    }
+
+    .section-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title .line {
+      width: 4px;
+      height: 20px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, var(--accent), var(--accent-deep));
+    }
+
+    .section-sub {
+      font-size: 13px;
+      color: var(--text-sub);
+      margin-bottom: 20px;
+    }
+
+    /* ===== Service Cards ===== */
+    .service-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .service-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 12px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      transition: all 0.3s;
+    }
+
+    .service-card:active {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+    }
+
+    .service-icon {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 10px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      background: linear-gradient(135deg, #e0f2fe, #f0f9ff);
+    }
+
+    .service-card h3 {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 4px;
+    }
+
+    .service-card p {
+      font-size: 12px;
+      color: var(--text-sub);
+      line-height: 1.5;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      margin-left: 4px;
+      vertical-align: middle;
+    }
+
+    .tag.new {
+      background: #d1fae5;
+      color: #059669;
+    }
+
+    .tag.hot {
+      background: #fee2e2;
+      color: #dc2626;
+    }
+
+    /* ===== Intro content (from company-intro-02) ===== */
+    .intro-block {
+      margin-bottom: 28px;
+    }
+
+    .intro-block:last-child {
+      margin-bottom: 0;
+    }
+
+    .intro-grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1fr;
+    }
+
+    .intro-card {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: var(--radius);
+      padding: 16px;
+      text-align: left;
+    }
+
+    .intro-card .num-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .intro-card h3 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #f1f5f9;
+      margin-bottom: 8px;
+    }
+
+    .intro-card p {
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.7;
+    }
+
+    .advantage-group {
+      margin-bottom: 24px;
+    }
+
+    .advantage-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .advantage-group>h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #f1f5f9;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .advantage-group>h3 .tag {
+      margin-left: 0;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+    }
+
+    .advantage-group.sales>h3 .tag {
+      background: rgba(251, 191, 36, 0.15);
+      color: #fbbf24;
+    }
+
+    .advantage-group.after>h3 .tag {
+      background: rgba(167, 139, 250, 0.15);
+      color: #a78bfa;
+    }
+
+    .advantage-group.service>h3 .tag {
+      background: rgba(52, 211, 153, 0.15);
+      color: #34d399;
+    }
+
+    /* ===== Gallery ===== */
+    .gallery-wrap {
+      overflow: hidden;
+      padding: 4px 0;
+    }
+
+    .gallery-track {
+      display: flex;
+      gap: 10px;
+      animation: scroll-left 20s linear infinite;
+    }
+
+    .gallery-track:hover {
+      animation-play-state: paused;
+    }
+
+    .gallery-track img {
+      width: 240px;
+      height: 260px;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    @keyframes scroll-left {
+      0% {
+        transform: translateX(0);
+      }
+
+      100% {
+        transform: translateX(-50%);
+      }
+    }
+
+    /* ===== CTA ===== */
+    .cta-section {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: #fff;
+      padding: 40px 16px;
+      text-align: center;
+      margin-top: 16px;
+    }
+
+    .cta-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .cta-section p {
+      font-size: 14px;
+      opacity: 0.8;
+      margin-bottom: 20px;
+      max-width: var(--max-w);
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .cta-btn {
+      display: inline-block;
+      padding: 12px 36px;
+      border-radius: 28px;
+      font-size: 15px;
+      font-weight: 600;
+      background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+      color: #fff;
+      border: none;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+    }
+
+    .cta-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* ===== Contact ===== */
+    .contact-section {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 32px 16px;
+    }
+
+    .contact-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 16px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+
+    .contact-card h3 {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+
+    .contact-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 0;
+      font-size: 14px;
+      color: var(--text-main);
+    }
+
+    .contact-item .icon {
+      font-size: 16px;
+    }
+
+    /* ===== Footer ===== */
+    .footer {
+      text-align: center;
+      padding: 24px 16px;
+      font-size: 12px;
+      color: var(--text-sub);
+      border-top: 1px solid var(--border);
+    }
+
+    .footer a {
+      color: var(--accent-deep);
+    }
+
+    /* ===== Showcase Gallery ===== */
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .showcase-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .showcase-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* ===== Benefits ===== */
+    .benefits-img {
+      width: 100%;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+      display: block;
+    }
+
+    .benefits-list {
+      padding: 0;
+      margin: 16px 0 0;
+      list-style: inside;
+    }
+
+    .benefits-list li {
+      position: relative;
+      margin-bottom: 10px;
+      font-size: 14px;
+      color: #fff;
+      line-height: 1.6;
+    }
+
+    /* ===== Back to Top ===== */
+    .back-top {
+      position: fixed;
+      right: 16px;
+      bottom: 88px;
+      z-index: 99;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #fff;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.3s, visibility 0.3s;
+    }
+
+    .back-top.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    @keyframes float-bounce {
+
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+
+      50% {
+        transform: translateY(-6px);
+      }
+    }
+
+    /* ===== Service Swiper Nav ===== */
+    .service-swiper-wrap {
+      padding: 14px 0;
+    }
+
+    .service-swiper .swiper-slide {
+      width: fit-content !important;
+    }
+
+    .service-swiper .swiper-wrapper {
+      padding-left: 16px;
+    }
+
+    .service-swiper .swiper-slide:last-child {
+      margin-right: 16px !important;
+    }
+
+    .service-swiper-pill {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      padding: 8px 22px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #fff;
+      background: rgba(255, 255, 255, .4);
+      cursor: pointer;
+      transition: all 0.25s;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .service-swiper-pill.active,
+    .service-swiper-pill:active {
+      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.3);
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <a class="logo" href="https://tgtai.com">
+        <img src="../TAI-logo.png" alt="天宫 TAI">
+      </a>
+    </div>
+  </header>
+
+  <div style="display: flex;flex-direction: column;align-items: center;justify-content: center;">
+    <span style="font-size: 24px;font-weight: 700;color: #fff;margin: 30px 0 10px;">企业·学校·组织AI赋能</span>
+    <span style="font-size: 16px;color: #fff;margin: 0 0 40px;">免费宣讲培训</span>
+  </div>
+
+  <!-- Service Swiper Nav -->
+  <div class="service-swiper-wrap">
+    <div class="swiper service-swiper" id="serviceSwiper">
+      <div class="swiper-wrapper">
+        <div class="swiper-slide"><a class="service-swiper-pill" href="#section-tools">产品与服务</a></div>
+        <div class="swiper-slide"><a class="service-swiper-pill" href="#section-enterprise">AI设计展示</a></div>
+        <div class="swiper-slide"><a class="service-swiper-pill" href="#section-benefits">企业版会员权益</a></div>
+        <div class="swiper-slide"><a class="service-swiper-pill" href="#section-connect">联系方式</a></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gallery Marquee -->
+  <section class="section" style="padding-top: 16px;">
+    <div class="gallery-wrap">
+      <div class="gallery-track">
+        <img src="./school/1.jpg" alt="案例1">
+        <img src="./school/2.jpg" alt="案例2">
+        <img src="./school/3.jpg" alt="案例3">
+        <img src="./school/1.jpg" alt="案例4">
+        <img src="./school/2.jpg" alt="案例5">
+        <img src="./school/3.jpg" alt="案例6">
+        <!-- Duplicate for seamless loop -->
+        <img src="./school/1.jpg" alt="案例1">
+        <img src="./school/2.jpg" alt="案例2">
+        <img src="./school/3.jpg" alt="案例3">
+        <img src="./school/1.jpg" alt="案例4">
+        <img src="./school/2.jpg" alt="案例5">
+        <img src="./school/3.jpg" alt="案例6">
+      </div>
+    </div>
+  </section>
+
+  <!-- 产品与服务 / 核心优势（来自 company-intro-02） -->
+  <section id="section-tools" class="section" style="margin-top: 0; padding-top: 32px;">
+    <div class="intro-block">
+      <div class="section-title">
+        <div class="line"></div>产品与服务
+      </div>
+      <div class="section-sub">基准：符合客户需求。聚焦应用场景与产品特性，提供标准化、定制化与配套增值服务。</div>
+      <div class="intro-grid">
+        <div class="intro-card">
+          <div class="num-badge">01</div>
+          <h3>标准化产品</h3>
+          <p>天宫 TAI 云端 AI 创作平台，适配建筑、教育、电商、影视等行业，提供 AI 出图、视频生成、通用模板与算力能力；企业版自带团队协同、权限管控、私有资产库、节点批注管理功能。</p>
+        </div>
+        <div class="intro-card">
+          <div class="num-badge">02</div>
+          <h3>定制化产品</h3>
+          <p>企业专属工作流定制、行业专项业务链路定制，大型企业可提供私有化部署方案，C 端个人使用版。</p>
+        </div>
+        <div class="intro-card">
+          <div class="num-badge">03</div>
+          <h3>配套增值服务</h3>
+          <p>落地培训、一对一运营陪跑、7×12 小时技术售后、商用版权保障、上下游生态配套资源服务。</p>
+        </div>
+        <div class="intro-card">
+          <h3>一站式管理 + 协同一体化</h3>
+          <p>天宫 TAI 突出「AI 创作 + 团队管控 + 资产沉淀」一体化优势，针对多人团队型客户（设计院、连锁电商、影视工作室）形成独家谈单卖点，降低客户多方采购工具的成本。</p>
+        </div>
+        <div class="intro-card">
+          <h3>云端多人实时协同服务</h3>
+          <p>无限画布支持异地多人同时在线批注、修改、共享素材；支持项目分区管理、任务节点分配、版本批注留痕，适配设计院、院校、电商运营、影视剧组跨岗位协作场景。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Enterprise Services -->
+  <section id="section-enterprise" class="section">
+    <div class="section-title">
+      <div class="line"></div>AI设计展示
+    </div>
+    <div class="section-sub">AI辅助建筑设计全流程，从概念到深化一站式生成</div>
+    <div class="showcase-grid">
+      <div class="showcase-card">
+        <img src="./showcase/1.png" alt="AI建筑设计流程1">
+      </div>
+      <div class="showcase-card">
+        <img src="./showcase/2.png" alt="AI建筑设计流程2">
+      </div>
+      <div class="showcase-card">
+        <img src="./showcase/3.png" alt="AI建筑设计流程3">
+      </div>
+    </div>
+  </section>
+
+  <!-- Enterprise Benefits -->
+  <section id="section-benefits" class="section">
+    <div class="section-title">
+      <div class="line"></div>企业版会员权益
+    </div>
+    <div class="section-sub">尊享企业级专属能力与增值服务</div>
+    <img src="./benefits/1.png" alt="企业设置" class="benefits-img">
+    <ul class="benefits-list">
+      <li>自定义平台名称及LOGO，可直接限时企业名称</li>
+      <li>账号支持更换成员，管理灵活方便</li>
+      <li>拥有独立的企业内部AI创作作品社区</li>
+    </ul>
+  </section>
+
+  <!-- Connect -->
+  <section id="section-connect" class="section" style="padding-bottom: 8px;">
+    <div class="section-title">
+      <div class="line"></div>联系方式
+    </div>
+    <div class="section-sub">欢迎咨询企业版合作与商务事宜</div>
+    <div style="display: flex;flex-direction: column;align-items: center;justify-content: center;">
+      <div style="background: #fff;padding: 10px;border-radius: 10px;">
+        <img style="width: 160px;height: auto;" alt="企业版咨询客服微信" draggable="false" src="./kefu.png">
+      </div>
+      <span style="font-size: 14px;color: #fff;margin-top: 10px;">添加企业顾问微信，一对一专项服务</span>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>© 2023–2026 天宫子午（深圳）科技有限公司</p>
+    <p style="margin-top: 6px;">天宫开物（深圳）科技有限公司 控股</p>
+  </footer>
+
+  <!-- Back to Top -->
+  <button class="back-top" id="backTop" title="回到顶部">&#8593;</button>
+
+  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+  <script>
+
+    /* ===== Service Swiper ===== */
+    new Swiper('#serviceSwiper', {
+      slidesPerView: 'auto',
+      spaceBetween: 20,
+      freeMode: true,
+      freeModeMomentumRatio: 0.4,
+    });
+
+    /* ===== Smooth scroll for anchor pills ===== */
+    document.querySelectorAll('.service-swiper-pill').forEach(pill => {
+      pill.addEventListener('click', function (e) {
+        e.preventDefault();
+        const targetId = this.getAttribute('href');
+        const target = document.querySelector(targetId);
+        if (target) {
+          const headerH = document.querySelector('.header').offsetHeight;
+          const swiperH = document.querySelector('.service-swiper-wrap').offsetHeight;
+          const top = target.getBoundingClientRect().top + window.pageYOffset - headerH - swiperH - 4;
+          window.scrollTo({ top, behavior: 'smooth' });
+
+          // highlight active
+          document.querySelectorAll('.service-swiper-pill').forEach(p => p.classList.remove('active'));
+          this.classList.add('active');
+          // auto reset after 600ms
+          setTimeout(() => this.classList.remove('active'), 600);
+        }
+      });
+    });
+
+    /* ===== Back to Top ===== */
+    const backTop = document.getElementById('backTop');
+    window.addEventListener('scroll', function () {
+      if (window.pageYOffset > 300) {
+        backTop.classList.add('visible');
+      } else {
+        backTop.classList.remove('visible');
+      }
+    }, { passive: true });
+    backTop.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  </script>
+</body>
+
+</html>

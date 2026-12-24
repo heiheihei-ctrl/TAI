@@ -9,6 +9,7 @@ import { OssService } from '../../oss/oss.service';
 import { CreditsService } from '../../credits/credits.service';
 import { ApiResponseStatus } from '../../credits/dto/credits.dto';
 import { ContentModerationService } from '../../content-moderation/content-moderation.service';
+import { generateTymImage, resolveTymImageModel } from './tym-image';
 import crypto from 'crypto';
 import { Readable } from 'stream';
 import { rewriteToapisLegacyUrl } from '../../utils/toapisHttpClient';
@@ -281,7 +282,7 @@ export class ImageTaskService {
 
     if (!isGptImage2Model) return providerName;
 
-    // Linglong：gpt-image-2 固定走 nano2 → 91model.ai，禁止尊享路线劫持到 Banana/腾讯 VOD
+    // 玲珑 GPT Image 2 由专用通道处理。
     if (getDeploymentBrand() === 'linglong') {
       if (normalizedProvider !== 'nano2') {
         this.logger.log(
@@ -308,6 +309,10 @@ export class ImageTaskService {
 
   private async executeWithProviderOrGemini(taskType: ImageTaskType, task: any): Promise<any> {
     const requestData = task.requestData as any;
+    const tymModel = taskType === 'generate'
+      ? resolveTymImageModel(task.aiProvider, requestData?.model)
+      : undefined;
+    if (tymModel) return generateTymImage({ ...requestData, model: tymModel });
     const effectiveProviderName = this.resolveEffectiveProviderName(task, requestData);
 
     if (effectiveProviderName && effectiveProviderName !== 'gemini') {

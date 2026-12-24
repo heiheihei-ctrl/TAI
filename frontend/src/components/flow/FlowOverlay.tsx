@@ -62,9 +62,9 @@ import {
   SHOW_TEAM_COLLABORATION,
 } from "@/config/featureFlags";
 import { shouldHideForeignFlowNode } from "@/config/foreignFlowNodes";
-import { getSeedream5ProCredits, getSeedream5Credits, getSeedanceFallbackCredits, applyLinglongGptImage2CreditMultiplier } from "@/config/brandCreditPricing";
+import { getSeedream5ProCredits, getSeedanceFallbackCredits, applyLinglongGptImage2CreditMultiplier } from "@/config/brandCreditPricing";
+import { expandTymCards } from "@/config/tymPalette";
 import { isLinglongRestrictedPalette, shouldHideNodeForDeploymentPalette } from "@/config/linglongPalette";
-import { getDeploymentBrand } from "@/config/deploymentBrand";
 import {
   isAllowedForInternationalEdition,
   isAllowedForLinglongPalette,
@@ -1111,7 +1111,6 @@ const FLOW_GROUP_RUNNABLE_TYPES = new Set([
   "nano2",
   "gptImage2",
   "gptImage25",
-  "seedream5",
   "seedream5Pro",
   "image",
   "imagePro",
@@ -1487,7 +1486,6 @@ const NODE_CREDITS_MAP: Record<string, number | string> = {
   nano2: 30, // Nano Banana 2 生图
   gptImage25: 143,
   gptImage2: 29, // Gpt-Image-2 生图（默认按普通 1K + medium 兜底）
-  seedream5: getSeedream5Credits("2K"),
   seedream5Pro: getSeedream5ProCredits("2K"),
   three: 200, // 三维节点 - convert-2d-to-3d
   sora2Video: "40-400", // 视频生成节点 - sora-sd (40) 或 sora-hd (400)
@@ -1748,6 +1746,7 @@ import {
 type FlowNodeType = FlowNodeTypeKey;
 
 const HIDDEN_FLOW_NODE_TYPES = new Set<FlowNodeType>([
+  "seedream5",
   "kling26Video",
   "nano2",
   "videoEnhance",
@@ -1866,7 +1865,8 @@ const normalizeFlowNodeType = (rawType?: string): FlowNodeType | null => {
 const isHiddenFlowNodeType = (rawType?: string): boolean => {
   const normalized = normalizeFlowNodeType(rawType);
   if (!normalized) return false;
-  if (HIDDEN_FLOW_NODE_TYPES.has(normalized)) return true;
+  if (HIDDEN_FLOW_NODE_TYPES.has(normalized) &&
+      !(normalized === "nano2" && isLinglongRestrictedPalette())) return true;
   return shouldHideForeignFlowNode(normalized) || shouldHideNodeForDeploymentPalette(normalized);
 };
 
@@ -3401,7 +3401,7 @@ const NodePaletteButton: React.FC<{
       disabled={Boolean(disabled || isVipLocked)}
       title={isVipLocked ? (isDarkTheme ? "VIP only" : "VIP 限定功能") : undefined}
     >
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4, flex: 1 }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4, flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%" }}>
           <span
             style={{
@@ -3476,6 +3476,7 @@ const NodePaletteButton: React.FC<{
         <span
           style={{
             ...nodePaletteZhStyle,
+            flexShrink: 0,
             background: isDarkTheme ? "#262626" : nodePaletteZhStyle.background,
             color: isDarkTheme ? "#ffffff" : nodePaletteZhStyle.color,
             border: isDarkTheme ? "1px solid #404040" : "none",
@@ -4134,7 +4135,7 @@ function FlowInner() {
   }, [nodeConfigs]);
 
   const nodePaletteConfigs = React.useMemo(() => {
-    const fallbackConfigs = NODE_PALETTE_ITEMS.map((item) => ({
+    const fallbackConfigs: NodeConfig[] = NODE_PALETTE_ITEMS.map((item) => ({
       nodeKey: item.key,
       nameZh: item.zh,
       nameEn: item.en,
@@ -4153,6 +4154,30 @@ function FlowInner() {
       ? [...sortedNodeConfigs]
       : [...fallbackConfigs];
     const merged = [...base];
+    if (isLinglongRestrictedPalette()) {
+      const local = new Map(fallbackConfigs.map((item) => [item.nodeKey, item]));
+      const configs = new Map<string, NodeConfig>();
+      for (const config of [...fallbackConfigs, ...base]) {
+        if (!isAllowedForLinglongPalette(config)) continue;
+        if (config.status === "disabled") {
+          configs.delete(config.nodeKey);
+          continue;
+        }
+        const models = config.metadata?.tymModels;
+        if (Array.isArray(models)) {
+          const entry = {
+            ...config,
+            creditsPerCall: config.creditsPerCall ?? NODE_CREDITS_MAP[config.nodeKey] ?? 0,
+          };
+          const primary = expandTymCards(entry).find((item) => !item.metadata?.tymUnavailable);
+          configs.set(config.nodeKey, primary ?? entry);
+        } else if (local.has(config.nodeKey) && !["textChat", "gptImage2", "doubaoVideo"].includes(config.nodeKey)) {
+          configs.set(config.nodeKey, local.get(config.nodeKey)!);
+        }
+      }
+      return Array.from(configs.values()).sort((a, b) =>
+        Number(!!b.metadata?.tymModels) - Number(!!a.metadata?.tymModels));
+    }
 
     if (hasBackendConfigs) {
       const existingNodeKeys = new Set(
@@ -4188,14 +4213,6 @@ function FlowInner() {
             nameEn: "Note Node",
           };
         }
-        // 玲珑：唯一 Seedance 入口统一展示名
-        if (getDeploymentBrand() === "linglong" && config.nodeKey === "doubaoVideo") {
-          return {
-            ...config,
-            nameZh: "Seedance",
-            nameEn: "Seedance",
-          };
-        }
         return config;
       })
       .filter((config) => !BETA_NODE_KEYS.has(config.nodeKey))
@@ -4204,31 +4221,12 @@ function FlowInner() {
         const resolvedType = resolveFlowNodeTypeFromConfig(config);
         if (isHiddenFlowNodeType(resolvedType)) return false;
         if (shouldHideForeignFlowNode(config.nodeKey)) return false;
-        // 国际版：Seedream / Seedance / 免费；玲珑：Seedance + 免费
-        if (getDeploymentBrand() === "linglong") {
-          if (!isAllowedForLinglongPalette(config)) return false;
-        } else if (isInternationalLanguage(language)) {
+        if (isInternationalLanguage(language)) {
           if (!isAllowedForSeedreamSeedancePalette(config)) return false;
         }
         return true;
       })
       .filter((config) => config.status !== "disabled");
-
-    // 玲珑兜底：确保有且仅有一个 Seedance 入口
-    if (getDeploymentBrand() === "linglong") {
-      const hasSeedance = prepared.some((config) => config.nodeKey === "doubaoVideo");
-      if (!hasSeedance) {
-        prepared.push({
-          nodeKey: "doubaoVideo",
-          nameZh: "Seedance",
-          nameEn: "Seedance",
-          category: "video",
-          status: "normal",
-          creditsPerCall: NODE_CREDITS_MAP.doubaoVideo || 0,
-          sortOrder: 0,
-        });
-      }
-    }
 
     const dedupedByType = new Map<string, NodeConfig>();
     prepared.forEach((config, index) => {
@@ -4330,7 +4328,10 @@ function FlowInner() {
       audio: [],
     };
 
-    nodePaletteConfigs.forEach((config, index) => {
+    const cards = isLinglongRestrictedPalette()
+      ? nodePaletteConfigs.flatMap(expandTymCards)
+      : nodePaletteConfigs;
+    cards.forEach((config, index) => {
       const groupKey = getNodePaletteGroupKey(config);
       const inactive =
         config.status === "maintenance" || config.status === "coming_soon"
@@ -4352,6 +4353,7 @@ function FlowInner() {
     (["image", "video"] as const).forEach((groupKey) => {
       grouped[groupKey] = grouped[groupKey].sort((a, b) => {
         if (a._inactive !== b._inactive) return a._inactive - b._inactive;
+        if (isLinglongRestrictedPalette()) return a._index - b._index;
         const aPriority = getPaletteSortPriorityRank(a.nodeKey, groupKey);
         const bPriority = getPaletteSortPriorityRank(b.nodeKey, groupKey);
         if (aPriority !== bPriority) return aPriority - bPriority;
@@ -7176,9 +7178,23 @@ function FlowInner() {
   // 仅同步展示：打开「节点」页签时拉取后台节点管理中的最新配置（不在画板内编辑）
   React.useEffect(() => {
     if (!addPanel.visible || addTab !== "nodes") return;
-    fetchNodeConfigs({ force: true })
-      .then(setNodeConfigs)
-      .catch(console.error);
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      const configs = await fetchNodeConfigs({ force: true });
+      if (closed) return;
+      setNodeConfigs(configs);
+      if (configs.some((item) => item.metadata?.tymModels?.some(
+        (model: { reason?: string }) => model.reason === "unreachable",
+      ))) {
+        retry = setTimeout(() => void refresh().catch(console.error), 30_000);
+      }
+    };
+    void refresh().catch(console.error);
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+    };
   }, [addPanel.visible, addTab]);
 
   const addPanelRef = React.useRef<HTMLDivElement | null>(null);
@@ -8931,6 +8947,7 @@ function FlowInner() {
         );
         return null;
       }
+      if (type === "seedream5") return null;
       if (shouldHideForeignFlowNode(type)) {
         window.dispatchEvent(
           new CustomEvent("toast", {
@@ -9179,16 +9196,6 @@ function FlowInner() {
               omniReference: "",
               omniWeight: "",
               exp: "",
-              boxW: size.w,
-              boxH: size.h,
-            }
-          : type === "seedream5"
-          ? {
-              status: "idle" as const,
-              images: [],
-              size: "2K",
-              batchMode: false,
-              batchCount: 4,
               boxW: size.w,
               boxH: size.h,
             }
@@ -9778,6 +9785,10 @@ function FlowInner() {
           nodePaletteConfigs,
           resolvedType
         );
+        if (isLinglongRestrictedPalette() &&
+            (!sourceConfig || !sourceConfig.metadata?.tymModels?.some(
+              (model: { enabled: boolean }) => model.enabled
+            ))) continue;
         if (HIDDEN_FLOW_NODE_TYPES.has(resolvedType as FlowNodeType)) {
           continue;
         }
@@ -9795,7 +9806,9 @@ function FlowInner() {
         picked.push({
           nodeType: resolvedType,
           targetHandle: preset.targetHandle,
-          label: resolveQuickConnectLabel(resolvedType, meta, lt),
+          label: isLinglongRestrictedPalette() && sourceConfig?.nameEn
+            ? sourceConfig.nameEn
+            : resolveQuickConnectLabel(resolvedType, meta, lt),
         });
       }
 
@@ -9839,6 +9852,10 @@ function FlowInner() {
           nodePaletteConfigs,
           resolvedType
         );
+        if (isLinglongRestrictedPalette() &&
+            (!sourceConfig || !sourceConfig.metadata?.tymModels?.some(
+              (model: { enabled: boolean }) => model.enabled
+            ))) continue;
         if (HIDDEN_FLOW_NODE_TYPES.has(resolvedType as FlowNodeType)) {
           continue;
         }
@@ -9856,7 +9873,9 @@ function FlowInner() {
         picked.push({
           nodeType: resolvedType,
           sourceHandle: preset.sourceHandle,
-          label: resolveQuickConnectLabel(resolvedType, meta, lt),
+          label: isLinglongRestrictedPalette() && sourceConfig?.nameEn
+            ? sourceConfig.nameEn
+            : resolveQuickConnectLabel(resolvedType, meta, lt),
         });
       }
 
@@ -13225,6 +13244,7 @@ function FlowInner() {
         console.log('[runNode] 节点不存在');
         return;
       }
+      if (node.type === "seedream5") return;
       if ((node.data as any)?.status === "running") {
         console.log("[runNode] 节点正在运行，忽略重复触发");
         return;
@@ -16180,7 +16200,9 @@ function FlowInner() {
         const isSeedance25Request = isSeedance25ModelValue(seedanceModelForRequest);
         const isSeedance20Request = isSeedance20ModelValue(seedanceModelForRequest);
         const isSeedance2FamilyRequest = isSeedance20Request || isSeedance25Request;
-        const seedanceFamilyLabel = isSeedance25Request ? "Seedance 2.5" : "Seedance 2.0";
+        const isTymH3 = isSeedanceNode && isLinglongRestrictedPalette() &&
+          rawNodeData.linglongVideoModel !== "seedance";
+        const seedanceFamilyLabel = isTymH3 ? "MiniMax H3" : isSeedance25Request ? "Seedance 2.5" : "Seedance 2.0";
         let seedanceMode = isSeedanceNode ? inferSeedanceMode(node) : undefined;
         // 玲珑：有图走参考/图生，无图走文生（2.x 用全能参考；勿卡在 1.5 的 image 模式）
         if (isLinglongRestrictedPalette() && isSeedanceNode) {
@@ -16578,7 +16600,12 @@ function FlowInner() {
 
           return [...SEEDANCE15_DURATIONS];
         })();
-        if (isSeedanceNode && typeof clipDuration === "number" && Number.isFinite(clipDuration)) {
+        if (isTymH3 && typeof clipDuration === "number") {
+          if (!Number.isInteger(clipDuration) || clipDuration < 4 || clipDuration > 15) {
+            failCurrentVideoNode("MiniMax H3 支持 4–15 秒的整数时长");
+            return;
+          }
+        } else if (isSeedanceNode && typeof clipDuration === "number" && Number.isFinite(clipDuration)) {
           if (isSeedance2FamilyRequest) {
             const maxDuration = isSeedance25Request ? 30 : 15;
             if (clipDuration < (isSeedanceToapisRequest ? 4 : 5) || clipDuration > maxDuration ||
@@ -17317,6 +17344,7 @@ function FlowInner() {
           ) {
             durationForAPI = clipDuration;
           }
+          if (isTymH3) durationForAPI = clipDuration ?? 5;
           if (durationForAPI === undefined) {
             const fallbackDurationOptions =
               isOmniFlashExtNode
@@ -17408,17 +17436,13 @@ function FlowInner() {
             const seedanceVendor = isSeedance2FamilyModelValue(seedanceModelForRequest)
               ? resolveSeedanceVendorKey(activeRoute)
               : "seedance_api";
-            // TAI 身份强制覆盖，避免节点残留 vendorKey=tianyi 打到天翼云
             managedRoutePayload.vendorKey = seedanceVendor;
             managedRoutePayload.platformKey = seedanceVendor;
-          } else if (
-            isSeedanceNode &&
-            isLinglongRestrictedPalette() &&
-            (!managedRoutePayload.vendorKey ||
-              managedRoutePayload.vendorKey.toLowerCase() !== "tianyi")
-          ) {
-            managedRoutePayload.vendorKey = "tianyi";
-            managedRoutePayload.platformKey = "tianyi";
+          } else if (isSeedanceNode && isLinglongRestrictedPalette()) {
+            const vendor = isTymH3
+              ? "tym-h3" : "tym";
+            managedRoutePayload.vendorKey = vendor;
+            managedRoutePayload.platformKey = vendor;
           }
           const normalizedVendorKey = (managedRoutePayload.vendorKey || "").toLowerCase();
           const normalizedPlatformKey = (managedRoutePayload.platformKey || "").toLowerCase();
@@ -17638,7 +17662,9 @@ function FlowInner() {
                   duration: durationForAPI,
                   aspectRatio: aspectRatioForAPI,
                   provider: provider as VideoProvider,
-                  resolution: rawNodeData.resolution,
+                  resolution: managedRoutePayload.vendorKey === "tym-h3"
+                    ? rawNodeData.resolution === "2K" ? "2K" : "768P"
+                    : rawNodeData.resolution,
                   videoMode: seedanceVideoModeForAPI,
                   generateAudio:
                     isSeedance2FamilyRequest
@@ -19419,14 +19445,24 @@ function FlowInner() {
           );
           const isLinglongGptImage2 =
             node.type === "gptImage2" && isLinglongRestrictedPalette();
+          const useLinglongGateway = isLinglongRestrictedPalette() &&
+            (node.type === "nano2" || isLinglongGptImage2);
+          const linglongImageModel = nodeData.linglongImageModel;
+          const gatewayModel = isLinglongGptImage2
+            ? linglongImageModel === "gpt-image-2.6-sunburst" ||
+                linglongImageModel === "gpt-image-2.6-flare"
+              ? linglongImageModel
+              : latestBananaImageRoute === "stable" ? "gpt-image-2.6-sunburst" : "gpt-image-2.6-flare"
+            : "gemini-nano-banana-2.1";
           const result = await generateImageViaAPI({
             prompt: promptText,
             aiProvider: "nano2",
-            model: requestedModel,
+            model: useLinglongGateway ? gatewayModel : requestedModel,
             providerOptions: {
               banana: {
-                // linglong gpt-image-2 必须显式 normal，否则 API 层会回落默认 stable
-                imageRoute: isLinglongGptImage2 ? "normal" : latestBananaImageRoute,
+                imageRoute: isLinglongGptImage2
+                  ? gatewayModel === "gpt-image-2.6-sunburst" ? "stable" : "normal"
+                  : latestBananaImageRoute,
               },
             },
             aspectRatio: nano2AspectRatio,
@@ -19434,7 +19470,6 @@ function FlowInner() {
             imageSize: nano2Resolution,
             ...((node.type === "gptImage2" || node.type === "gptImage25")
               ? {
-                  // linglong：只传 91model 文档字段对应项（quality / mask）；其余 ToAPIs 专用字段不发
                   ...(isLinglongGptImage2
                     ? {
                         ...(gptImage2Quality ? { quality: gptImage2Quality } : {}),
@@ -19590,228 +19625,7 @@ function FlowInner() {
         return;
       }
 
-      // Seedream5 节点处理逻辑
-      if (node.type === "seedream5") {
-        // 获取 prompt 输入（注意句柄名是 "prompt" 不是 "text"）
-        const promptEdge = currentEdges.find(
-          (e) => e.target === nodeId && e.targetHandle === "prompt"
-        );
-        let rawPromptText = "";
-        if (promptEdge) {
-          const promptNode = rf.getNode(promptEdge.source);
-          if (promptNode) {
-            const resolved = resolveTextFromSourceNode(promptNode, promptEdge.sourceHandle);
-            rawPromptText = resolved?.trim() || "";
-          }
-        }
-        const imageMentionItems = collectTargetNodeImageMentionItems(
-          nodeId,
-          currentEdges,
-          (id) => rf.getNode(id)
-        );
-        const promptMentionImageUrls = rawPromptText
-          ? resolveImageMentionUrls(rawPromptText, imageMentionItems)
-          : [];
-        const promptText = rawPromptText
-          ? stripImageMentionTokens(rawPromptText)
-          : "";
-
-        // 获取输入图片（最多5张）
-        const totalImgEdges = currentEdges.filter(
-          (e) => e.target === nodeId && e.targetHandle === "img"
-        );
-        const connectedImageDatas = await resolveEdgesAsDataUrls(
-          totalImgEdges.slice(0, 5)
-        );
-        let imageDatas = Array.from(
-          new Set([...connectedImageDatas, ...promptMentionImageUrls])
-        ).slice(0, 5);
-
-        try {
-          imageDatas = await ensureReferenceImagesWithinLimit(imageDatas);
-        } catch (sizeError) {
-          setNodes((ns) =>
-            ns.map((n) =>
-              n.id === nodeId
-                ? {
-                    ...n,
-                    data: {
-                      ...n.data,
-                      status: "failed",
-                      error:
-                        sizeError instanceof Error
-                          ? sizeError.message
-                          : "参考图单张过大，请选择小于 10MB 的图片",
-                    },
-                  }
-                : n
-            )
-          );
-          return;
-        }
-
-        // 提示超过5张图片
-        const totalReferenceCount =
-          totalImgEdges.length + promptMentionImageUrls.length;
-        if (totalReferenceCount > 5) {
-          console.warn(
-            `Seedream5: 最多支持5张参考图，当前输入了${totalReferenceCount}张，只使用前5张`
-          );
-        }
-
-        // 验证：至少需要提示词或图片之一
-        const hasValidPrompt = promptText && promptText.trim().length > 0;
-        if (!hasValidPrompt && imageDatas.length === 0) {
-          setNodes((ns) =>
-            ns.map((n) =>
-              n.id === nodeId
-                ? { ...n, data: { ...n.data, status: "failed", error: "需要提示词或参考图" } }
-                : n
-            )
-          );
-          return;
-        }
-
-        setNodes((ns) =>
-          ns.map((n) =>
-            n.id === nodeId
-              ? { ...n, data: { ...n.data, status: "running", error: undefined } }
-              : n
-          )
-        );
-
-        try {
-          const normalizeSeedreamSizeForAPI = (raw: unknown): string => {
-            const value = typeof raw === "string" ? raw.trim() : "";
-            if (!value) return "2K";
-            const compact = value.replace(/\s+/g, "");
-            const upper = compact.toUpperCase();
-            if (upper === "2K" || upper === "3K") return upper;
-            const dimMatch = compact.match(/^(\d{3,5})[xX](\d{3,5})$/);
-            if (dimMatch) return `${dimMatch[1]}x${dimMatch[2]}`;
-            console.warn(`Seedream5: invalid size "${value}", fallback to 2K`);
-            return "2K";
-          };
-          const seedreamSizeForAPI = normalizeSeedreamSizeForAPI(
-            (node.data as any)?.size
-          );
-
-          const latestBananaImageRoute =
-            useAIChatStore.getState().bananaImageRoute || bananaImageRoute;
-          const result = await generateImageViaAPI({
-            prompt: promptText || "",
-            aiProvider: "seedream5",
-            imageSize: seedreamSizeForAPI,
-            imageUrls: imageDatas.length > 0 ? imageDatas : undefined,
-            batchMode: false,
-            batchCount: 4,
-            providerOptions: {
-              banana: {
-                imageRoute: latestBananaImageRoute === "stable" ? "stable" : "normal",
-              },
-            },
-          });
-
-          if (!result.success || !result.data) {
-            const msg = result.error?.message || "Seedream 5.0 生成失败";
-            setNodes((ns) =>
-              ns.map((n) =>
-                n.id === nodeId
-                  ? { ...n, data: { ...n.data, status: "failed", error: msg } }
-                  : n
-              )
-            );
-            return;
-          }
-
-          const resolvedImageUrl = result.data.imageUrl || result.data.metadata?.imageUrl;
-          const imageData = resolvedImageUrl || result.data.imageData || result.data.imageUrl;
-
-          // 支持批量返回多张图片
-          const imageUrls = result.data.imageUrls || result.data.metadata?.imageUrls;
-          const finalImagesRaw =
-            imageUrls && Array.isArray(imageUrls) && imageUrls.length > 0
-              ? imageUrls
-              : [imageData];
-
-          const stableFinalImages: string[] = [];
-          for (let i = 0; i < finalImagesRaw.length; i += 1) {
-            const item = finalImagesRaw[i];
-            if (typeof item !== "string" || !item.trim()) continue;
-            const trimmed = item.trim();
-            try {
-              stableFinalImages.push(
-                await uploadImageToStableUrl(
-                  trimmed,
-                  `flow_seedream5_${nodeId}_${i}_${Date.now()}.png`,
-                  { reuploadUnstableRemote: true }
-                )
-              );
-            } catch (persistErr) {
-              console.warn(
-                "[Flow] Seedream5: failed to persist preview to stable storage",
-                persistErr
-              );
-              stableFinalImages.push(trimmed);
-            }
-          }
-
-          setNodes((ns) =>
-            ns.map((n) =>
-              n.id === nodeId
-                ? {
-                    ...n,
-                    data: {
-                      ...n.data,
-                      status: "succeeded",
-                      images: stableFinalImages,
-                      imageUrls: stableFinalImages,
-                      imageUrl: stableFinalImages[0],
-                      error: undefined,
-                    },
-                  }
-                : n
-            )
-          );
-
-          const historySource = stableFinalImages[0];
-          if (historySource) {
-            try {
-              const projectId = useProjectContentStore.getState().projectId;
-              const historyId = `${nodeId}-${Date.now()}`;
-              const historyRemote =
-                !isDataImageUrl(historySource) && !isBlobUrl(historySource);
-
-              void recordImageHistoryEntry({
-                id: historyId,
-                base64: historyRemote ? undefined : historySource,
-                remoteUrl: historyRemote ? historySource : undefined,
-                title: `Seedream 5.0 ${new Date().toLocaleTimeString()}`,
-                nodeId,
-                nodeType: "generate",
-                fileName: `flow_seedream5_${historyId}.png`,
-                projectId,
-                keepThumbnail: false,
-                metadata: { provider: "seedream5" },
-              });
-            } catch (err) {
-              console.warn("记录图片历史失败:", err);
-            }
-          }
-        } catch (err: any) {
-          setNodes((ns) =>
-            ns.map((n) =>
-              n.id === nodeId
-                ? { ...n, data: { ...n.data, status: "failed", error: err.message || "生成失败" } }
-                : n
-            )
-          );
-        }
-        return;
-      }
-
       if (node.type === "seedream5Pro") {
-        // 复用 seedream5 的参数解析逻辑（句柄、参考图、prompt 提取引擎一致）
         const promptEdge = currentEdges.find(
           (e) => e.target === nodeId && e.targetHandle === "prompt"
         );
@@ -19876,30 +19690,7 @@ function FlowInner() {
           );
         }
 
-        const isLayerDecomposition =
-          isLinglongRestrictedPalette() &&
-          (node.data as any)?.seedreamMode === "layerDecomposition";
-
-        const hasValidPrompt = promptText && promptText.trim().length > 0;
-        if (isLayerDecomposition) {
-          if (imageDatas.length === 0) {
-            setNodes((ns) =>
-              ns.map((n) =>
-                n.id === nodeId
-                  ? {
-                      ...n,
-                      data: {
-                        ...n.data,
-                        status: "failed",
-                        error: "图层拆分需要至少一张参考图",
-                      },
-                    }
-                  : n
-              )
-            );
-            return;
-          }
-        } else if (!hasValidPrompt && imageDatas.length === 0) {
+        if (!promptText?.trim() && imageDatas.length === 0) {
           setNodes((ns) =>
             ns.map((n) =>
               n.id === nodeId
@@ -19937,18 +19728,15 @@ function FlowInner() {
           const result = await generateImageViaAPI({
             prompt: promptText || "",
             aiProvider: "seedream5Pro",
+            ...(isLinglongRestrictedPalette() ? { model: "doubao-seedream-5-0-pro-260628" } : {}),
             imageSize: seedreamProSizeForAPI,
             imageUrls: imageDatas.length > 0 ? imageDatas : undefined,
             batchMode: false,
             batchCount: 1,
-            layerDecomposition: isLayerDecomposition || undefined,
             providerOptions: {
               banana: {
                 imageRoute: latestBananaImageRoute === "stable" ? "stable" : "normal",
               },
-              ...(isLayerDecomposition
-                ? { seedream: { layerDecomposition: true } }
-                : {}),
             },
           });
 
@@ -22477,7 +22265,11 @@ function FlowInner() {
           );
           runtimeNodeData.managedModelKey =
             resolveSeedanceManagedModelKey(normalizedSeedanceModel);
-          if (!isLinglongRestrictedPalette()) {
+          if (isLinglongRestrictedPalette()) {
+            const vendor = runtimeNodeData.linglongVideoModel === "seedance" ? "tym" : "tym-h3";
+            runtimeNodeData.vendorKey = vendor;
+            runtimeNodeData.platformKey = vendor;
+          } else {
             const seedanceVendor = isSeedance2FamilyModelValue(normalizedSeedanceModel)
               ? resolveSeedanceVendorKey(bananaImageRoute)
               : "seedance_api";
@@ -24852,7 +24644,11 @@ function FlowInner() {
                           const isSeedancePaletteNode = (
                             VIDEO_SEEDANCE_PALETTE_KEYS as readonly string[]
                           ).includes(config.nodeKey);
-                          const statusBadge = getStatusBadge(config.status);
+                          const statusBadge = config.metadata?.tymReason === "unreachable"
+                            ? lt("平台连接失败", "Connection failed")
+                            : config.metadata?.tymUnavailable
+                              ? lt("未开通", "Unavailable")
+                              : getStatusBadge(config.status);
                           const paletteBadges: Array<{
                             text: string;
                             tone?: "hot" | "new" | "status";
@@ -24878,7 +24674,7 @@ function FlowInner() {
                               : rawCaption;
                           return (
                             <NodePaletteButton
-                              key={config.nodeKey}
+                              key={config.metadata?.tymId || config.nodeKey}
                               zh={config.nameZh}
                               en={config.nameEn}
                               caption={caption}

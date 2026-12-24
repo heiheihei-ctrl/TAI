@@ -72,6 +72,7 @@ type Props = {
     klingModel?: "kling-v2-1" | "kling-v2-6" | "kling-v3-0";
     viduModel?: ViduModel;
     seedanceModel?: SeedanceModel;
+    linglongVideoModel?: "seedance" | "minimax-h3";
     seedanceMode?: SeedanceMode;
     mode?: "std" | "pro";
     sound?: boolean | string;
@@ -434,13 +435,15 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
     areConnectionStatsEqual
   );
   const provider = data.provider || "kling";
+  const isLinglongH3 = provider === "doubao" && isLinglongRestrictedPalette() &&
+    data.linglongVideoModel !== "seedance";
   const nodeConfigMetadata =
     data.nodeConfigMetadata && typeof data.nodeConfigMetadata === "object"
       ? (data.nodeConfigMetadata as Record<string, any>)
       : {};
   const managedRoutesMetadata = React.useMemo(() => {
     const metadata = getManagedRoutesMetadata(nodeConfigMetadata);
-    // 玲珑品牌 Seedance：不展示/不绑定普通·尊享多路线，统一后端天翼云
+    // 玲珑品牌 Seedance：不展示/不绑定普通·尊享多路线，统一走天亿马
     if (
       metadata &&
       isLinglongRestrictedPalette() &&
@@ -611,11 +614,12 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
     ? PROVIDER_CONFIG.kling
     : PROVIDER_CONFIG[provider] || PROVIDER_CONFIG["kling"];
   const displayTitle = React.useMemo(() => {
+    if (isLinglongH3) return "MiniMax H3";
     const enTitle = typeof data.nodeConfigNameEn === "string" && data.nodeConfigNameEn.trim()
       ? data.nodeConfigNameEn.trim()
       : providerInfo.name;
     return stripVideoGenerationSuffix(enTitle) || providerInfo.name;
-  }, [data.nodeConfigNameEn, providerInfo.name]);
+  }, [data.nodeConfigNameEn, isLinglongH3, providerInfo.name]);
   const supportedModels = React.useMemo(
     () =>
       Array.isArray(nodeConfigMetadata.supportedModels)
@@ -1160,7 +1164,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
   );
   const filteredSeedanceModelOptions = React.useMemo(
     () => {
-      // 玲珑 91model：仅 Seedance 2.0 / 2.5（无 2.0 Fast）
+      // 玲珑天亿马：仅 Seedance 2.0 / 2.5（无 2.0 Fast）
       if (isLinglongRestrictedPalette()) {
         return seedanceModelOptions.filter(
           (opt) => opt.value === "seedance-2.0" || opt.value === "seedance-2.5"
@@ -1208,8 +1212,6 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
             seedanceModel: "seedance-2.0",
             managedModelKey: "seedance-2.0",
             duration: nextDuration,
-            vendorKey: "tianyi",
-            platformKey: "tianyi",
           },
         },
       })
@@ -1235,6 +1237,12 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
     );
   }, [clipDuration, id, isSeedance20Model, seedance20RestrictedForCurrentUser]);
   const durationOptions = React.useMemo(() => {
+    if (isLinglongH3) {
+      return Array.from({ length: 12 }, (_, index) => {
+        const value = index + 4;
+        return { label: lt(`${value}秒`, `${value}s`), value };
+      });
+    }
     if (provider === "doubao" && isSeedance2FamilyModel) {
       const values = getSeedanceDurations(isSeedance25Model, isSeedanceToapis);
       return values.map((value) => ({
@@ -1249,7 +1257,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
       }));
     }
     return vodDurationOptions.length > 0 ? vodDurationOptions : getDurationOptions();
-  }, [getDurationOptions, isSeedance2FamilyModel, isSeedance25Model, isSeedanceToapis, lt, provider, vodDurationOptions]);
+  }, [getDurationOptions, isLinglongH3, isSeedance2FamilyModel, isSeedance25Model, isSeedanceToapis, lt, provider, vodDurationOptions]);
   const durationOptionValues = React.useMemo(
     () => durationOptions.map((option) => option.value),
     [durationOptions]
@@ -1275,6 +1283,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
   }, [isSeedance2FamilyModel, isVodManagedNode, provider, seedance20ResolutionList]);
   const resolutionOptions = React.useMemo(
     () => {
+      if (isLinglongH3) return ["768P", "2K"];
       if (provider === "doubao" && isSeedance2FamilyModel) {
         if (isSeedanceToapis) return seedance20ResolutionList;
         if (vodResolutionOptions.length === 0) return seedance20ResolutionList;
@@ -1287,6 +1296,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
         : legacySeedanceResolutionOptions;
     },
     [
+      isLinglongH3,
       isSeedance2FamilyModel,
       legacySeedanceResolutionOptions,
       isSeedanceToapis,
@@ -1417,7 +1427,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
   }, [data.seedanceMode, id, isSeedance2FamilyModel]);
 
   React.useEffect(() => {
-    // 玲珑 Seedance：固定天翼云渠道，忽略模型管理中的多 vendor
+    // 玲珑 Seedance：固定天亿马渠道，忽略模型管理中的多 vendor
     if (isLinglongRestrictedPalette() && provider === "doubao") {
       const currentVendor =
         typeof data.vendorKey === "string" ? data.vendorKey.trim().toLowerCase() : "";
@@ -1427,14 +1437,15 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
           : "seedance-2.0";
       const currentManagedKey =
         typeof data.managedModelKey === "string" ? data.managedModelKey.trim() : "";
-      if (currentVendor === "tianyi" && currentManagedKey === expectedManagedKey) return;
+      const vendor = isLinglongH3 ? "tym-h3" : "tym";
+      if (currentVendor === vendor && data.platformKey === vendor && currentManagedKey === expectedManagedKey) return;
       window.dispatchEvent(
         new CustomEvent("flow:updateNodeData", {
           detail: {
             id,
             patch: {
-              vendorKey: "tianyi",
-              platformKey: "tianyi",
+              vendorKey: vendor,
+              platformKey: vendor,
               managedModelKey: expectedManagedKey,
             },
           },
@@ -1443,12 +1454,12 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
       return;
     }
 
-    // TAI：清掉玲珑会话残留的 tianyi，避免提交时误打天翼云
+    // TAI：清除跨部署工作流中的玲珑路由
     if (
       !isLinglongRestrictedPalette() &&
       provider === "doubao" &&
       typeof data.vendorKey === "string" &&
-      data.vendorKey.trim().toLowerCase() === "tianyi"
+      ["tianyi", "tym", "tym-h3"].includes(data.vendorKey.trim().toLowerCase())
     ) {
       if (!managedRoutesMetadata || managedRoutesMetadata.vendors.length === 0) {
         window.dispatchEvent(
@@ -1515,6 +1526,8 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
   }, [
     data.managedModelKey,
     data.vendorKey,
+    data.platformKey,
+    isLinglongH3,
     id,
     managedRoutesMetadata,
     provider,
@@ -2753,7 +2766,8 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
       )}
 
       {/* 妯″瀷閫夋嫨 */}
-      {(isUnifiedKlingNode || provider === "vidu" || provider === "viduq3-pro" || provider === "doubao") && (
+      {(isUnifiedKlingNode || provider === "vidu" || provider === "viduq3-pro" ||
+        (provider === "doubao" && !isLinglongH3)) && (
         <div
           className='video-dropdown'
           style={{ marginBottom: 8, position: "relative" }}
@@ -2906,14 +2920,14 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
             options={seedanceModeOptions}
             onChange={(value) => handleSeedanceModeChange(value as SeedanceMode)}
             menuLabel={
-              isSeedance2FamilyModel
+              isLinglongH3 ? "MiniMax H3" : isSeedance2FamilyModel
                 ? isSeedance25Model
                   ? lt("Seedance 2.5 模式", "Seedance 2.5 modes")
                   : lt("Seedance 2.0 模式", "Seedance 2.0 modes")
                 : lt("Seedance 模式", "Seedance modes")
             }
             title={
-              isSeedance2FamilyModel
+              isLinglongH3 ? "MiniMax H3" : isSeedance2FamilyModel
                 ? isSeedance25Model
                   ? lt("选择 Seedance 2.5 模式", "Select Seedance 2.5 mode")
                   : lt("选择 Seedance 2.0 模式", "Select Seedance 2.0 mode")
@@ -3345,7 +3359,9 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
             {lt("分辨率", "Resolution")}
           </div>
           <NodeSelect
-            value={String(data.resolution || resolutionOptions[0] || "720P").toUpperCase()}
+            value={isLinglongH3 && data.resolution !== "2K"
+              ? "768P"
+              : String(data.resolution || resolutionOptions[0] || "720P").toUpperCase()}
             options={resolutionOptions.map((option) => {
               const normalizedOption = String(option).toUpperCase();
               return {

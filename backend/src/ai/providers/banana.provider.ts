@@ -2233,7 +2233,7 @@ export class BananaProvider implements IAIProvider {
     const requestedModel = this.normalizeModelName(
       request.model || this.DEFAULT_MODEL
     );
-    // Linglong gpt-image-2 只走 91model（nano2），禁止尊享路线落到腾讯 VOD
+    // 玲珑 GPT Image 2 由天亿马通道处理。
     if (
       getDeploymentBrand() === "linglong" &&
       requestedModel.toLowerCase().includes("gpt-image-2") &&
@@ -2247,7 +2247,7 @@ export class BananaProvider implements IAIProvider {
         error: {
           code: "PROVIDER_MISMATCH",
           message:
-            "Linglong 下 gpt-image-2 仅走 91model.ai，请使用 nano2 通道（勿走腾讯尊享）",
+            "玲珑 GPT Image 2 请使用天亿马通道",
         },
       };
     }

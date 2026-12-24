@@ -38,11 +38,7 @@ import {
 import { extractUpstreamImageTaskId } from "../../utils/upstreamImageTask.util";
 import { formatToapisHttpError, getToapisApiBaseUrl } from "../../utils/toapisHttpClient";
 import { getDeploymentBrand } from "../../config/deployment-brand";
-import {
-  TianyiCloudService,
-  TIANYI_SEEDANCE_TASK_PREFIX,
-  type TianyiSeedanceModelVersion,
-} from "./tianyi-cloud.service";
+import { assertTymModelEnabled, tymVideoPollingKey, tymOrigin, tymModelId } from "./tym-catalog";
 
 // 默认请求超时时间（毫秒）
 const DEFAULT_FETCH_TIMEOUT = 180000; // 3分钟
@@ -212,7 +208,6 @@ export class VideoProviderService {
     private readonly tencentVodAigcService: TencentVodAigcService,
     private readonly modelRoutingService: ModelRoutingService,
     private readonly volcAssetService: VolcAssetService,
-    private readonly tianyiCloudService: TianyiCloudService,
   ) {}
 
   private async validateVolcAssetId(assetId: string): Promise<boolean> {
@@ -677,7 +672,7 @@ export class VideoProviderService {
     const provider = taskId.startsWith("vidu-") ? "vidu"
       : taskId.startsWith("kling-") ? "kling"
       : "doubao";
-    // 天翼任务 ID 含冒号（tianyi-seedance:），Windows 本地落盘无法作为文件名。
+    // 天亿马任务 ID 含冒号，Windows 本地落盘无法作为文件名。
     const safeTaskId = taskId.replace(/[\\/:*?"<>|]/g, "-");
     const key = `ai/videos/${provider}/${safeTaskId}-${Date.now()}.${extension}`;
 
@@ -964,6 +959,9 @@ export class VideoProviderService {
     assertActiveSeedanceRequest(options);
     const { provider } = options;
 
+    if (provider === "doubao" && getDeploymentBrand() === "linglong") {
+      return this.generateManagedSeedance(options);
+    }
     if (isOmniFlashExtModelKey(options.managedModelKey) || provider === "omni-flash-ext") {
       return this.generateManagedOmniFlashExt(options);
     }
@@ -1024,13 +1022,18 @@ export class VideoProviderService {
     provider: "kling" | "kling-2.6" | "kling-o3" | "vidu" | "viduq3-pro" | "doubao" | "omni-flash-ext",
     taskId: string
   ): Promise<{ status: string; videoUrl?: string; thumbnailUrl?: string }> {
+    const tymTask = /^(tym-seedance|tym-h3):(.+)$/.exec(taskId);
+    if (provider === "doubao" && getDeploymentBrand() === "linglong") {
+      if (!tymTask) return { status: "failed" };
+      const route = tymTask[1] === "tym-h3" ? "h3" : "seedance";
+      return this.queryDoubao(tymTask[2], tymVideoPollingKey(route), route);
+    }
+    if (tymTask) return { status: "failed" };
     if (provider === "omni-flash-ext" || taskId.startsWith("omni-flash-ext:")) {
       return this.queryOmniFlashExtTask(taskId);
     }
 
-    if (taskId.startsWith(TIANYI_SEEDANCE_TASK_PREFIX)) {
-      return this.querySeedanceViaTianyi(taskId);
-    }
+    if (taskId.startsWith("tianyi-seedance:")) return { status: "failed" };
 
     if (
       provider === "doubao" &&
@@ -1716,41 +1719,22 @@ export class VideoProviderService {
     throw new ServiceUnavailableException(`未找到 ${resolved.label} 的可用生成链路`);
   }
 
+  async checkTymVideoAccess(options: VideoProviderRequestDto) {
+    if (options.provider !== "doubao" || getDeploymentBrand() !== "linglong") return;
+    const { modelVersion } = this.resolveManagedSeedanceModel(options);
+    const version = modelVersion === "2.0" || modelVersion === "2.0-fast" ? "2.0" : "2.5";
+    const seedance = String(options.vendorKey || options.platformKey || "").trim().toLowerCase() === "tym";
+    const key = await assertTymModelEnabled(seedance ? resolveSeedanceUpstreamModelId(version) : "MiniMax-H3");
+    return { key, version, route: seedance ? "seedance" : "h3" } as const;
+  }
+
   private async generateManagedSeedance(
     options: VideoProviderRequestDto
   ): Promise<VideoGenerationResult> {
+    const tym = await this.checkTymVideoAccess(options);
+    if (tym) return this.generateDoubao(options, tym.key, tym.version, tym.route);
     const resolved = this.resolveManagedSeedanceModel(options);
-
-    // 天翼云仅 linglong 部署可用；TAI 下即使请求残留 vendorKey=tianyi 也忽略，走受管路线。
-    // 显式官方/ToAPIs 路线不能被部署默认品牌覆盖。
-    const vendorKey = String(options.vendorKey || options.platformKey || '')
-      .trim()
-      .toLowerCase();
-    const isLinglongBrand = getDeploymentBrand() === "linglong";
-    if (isLinglongBrand && (vendorKey === "tianyi" || !vendorKey)) {
-      try {
-        // 91model 仅 2.0 / 2.5；历史 1.5 / 2.0-fast 请求归一
-        const baseResolved = this.resolveManagedSeedanceModel(options);
-        let linglongResolved = baseResolved;
-        if (baseResolved.modelKey === "seedance-1.5") {
-          linglongResolved = {
-            modelKey: "seedance-2.0" as const,
-            modelVersion: "2.0" as const,
-            label: "Seedance 2.0",
-          };
-        } else if (baseResolved.modelVersion === "2.0-fast") {
-          linglongResolved = {
-            modelKey: "seedance-2.0" as const,
-            modelVersion: "2.0" as const,
-            label: "Seedance 2.0",
-          };
-        }
-        return await this.generateSeedanceViaTianyi(options, linglongResolved);
-      } catch (error) {
-        throw this.wrapSeedanceException(error, options);
-      }
-    }
-
+    const vendorKey = String(options.vendorKey || options.platformKey || "").trim().toLowerCase();
     const managedResult = await this.executeManagedRouteWithFallback(
       resolved.modelKey,
       options.vendorKey,
@@ -3198,155 +3182,11 @@ export class VideoProviderService {
     return { status: "processing" };
   }
 
-  /**
-   * Seedance 1.5 Pro视频生成
-   */
-  private async generateSeedanceViaTianyi(
-    options: VideoProviderRequestDto,
-    resolved: {
-      modelKey: "seedance-1.5" | "seedance-2.0" | "seedance-2.5";
-      modelVersion: SeedanceManagedModelVersion;
-      label: string;
-    },
-  ): Promise<VideoGenerationResult> {
-    // 91model 仅 2.0 / 2.5（无 2.0 Fast；历史 2.0-fast 已归一为 2.0）
-    const modelVersion: TianyiSeedanceModelVersion =
-      resolved.modelVersion === "2.5" ? "2.5" : "2.0";
-    const isSeedance2Model = modelVersion === "2.0";
-    const isSeedance25Model = modelVersion === "2.5";
-    const normalizedPrompt =
-      typeof options.prompt === "string" ? options.prompt.trim() : "";
-
-    if (isSeedance2Model || isSeedance25Model) {
-      await this.assertSeedance20ReferenceVideoLimits(
-        options,
-        isSeedance25Model ? "seedance-2.5" : "seedance-2.0",
-      );
-    }
-
-    const content: any[] = [];
-    const referenceVideos = this.normalizeManagedV2ReferenceVideos(options);
-    const referenceAudios = this.normalizeManagedV2ReferenceAudios(options);
-
-    if (normalizedPrompt) {
-      content.push({ type: "text", text: normalizedPrompt });
-    }
-
-    const { uploadedStringUrls, objectItems } =
-      await this.splitAndUploadReferenceImages(options.referenceImages);
-
-    const normalizedImageUrls: string[] = [];
-    for (const imageUrl of uploadedStringUrls) {
-      normalizedImageUrls.push(imageUrl);
-    }
-    for (const item of objectItems) {
-      normalizedImageUrls.push(item.url);
-    }
-
-    normalizedImageUrls.forEach((url, index) => {
-      // 对齐 91model curl：图生视频用 first_frame / last_frame；多图额外用 reference_image
-      const imageItem: Record<string, any> = {
-        type: "image_url",
-        image_url: { url },
-      };
-      if (options.videoMode === "start-end2video") {
-        imageItem.role =
-          index === 0 ? "first_frame" : index === 1 ? "last_frame" : "reference_image";
-      } else if (index === 0) {
-        imageItem.role = "first_frame";
-      } else if (index === 1 && normalizedImageUrls.length === 2) {
-        imageItem.role = "last_frame";
-      } else {
-        imageItem.role = "reference_image";
-      }
-      content.push(imageItem);
-    });
-
-    for (const videoUrl of referenceVideos) {
-      content.push({
-        type: "video_url",
-        video_url: { url: videoUrl },
-        role: "reference_video",
-      });
-    }
-
-    for (const audioUrl of referenceAudios) {
-      content.push({
-        type: "audio_url",
-        audio_url: { url: audioUrl },
-        role: "reference_audio",
-      });
-    }
-
-    let duration: number | undefined;
-    if (typeof options.duration === "number" && Number.isFinite(options.duration)) {
-      const normalizedDuration = Math.round(options.duration);
-      if (isSeedance25Model) {
-        duration = snapSeedanceStepDuration(normalizedDuration, 5, 30);
-      } else if (isSeedance2Model) {
-        duration = snapSeedanceStepDuration(normalizedDuration, 5, 15);
-      } else {
-        duration = Math.max(4, Math.min(12, normalizedDuration));
-      }
-    }
-
-    const created = await this.tianyiCloudService.createSeedanceTask({
-      modelVersion,
-      content,
-      ratio:
-        typeof options.aspectRatio === "string" && options.aspectRatio.trim()
-          ? options.aspectRatio.trim()
-          : "16:9",
-      duration,
-      // 91model curl：1.5 / 2.0 均可传 resolution（如 720p / 1080p）
-      resolution:
-        typeof options.resolution === "string" && options.resolution.trim()
-          ? options.resolution.trim()
-          : "720p",
-      generateAudio:
-        typeof options.generateAudio === "boolean" ? options.generateAudio : undefined,
-      watermark:
-        typeof options.watermark === "boolean" ? options.watermark : undefined,
-      cameraFixed:
-        typeof options.camerafixed === "boolean" ? options.camerafixed : undefined,
-    });
-
-    return {
-      taskId: created.taskId,
-      status: created.status,
-      execution: {
-        modelKey: resolved.modelKey,
-        vendorKey: "tianyi",
-        platformKey: "tianyi",
-        route: "legacy",
-        providerChannel: "tianyi",
-        routedProvider: "tianyi",
-        fallbackUsed: false,
-      },
-    };
-  }
-
-  private async querySeedanceViaTianyi(
-    taskId: string,
-  ): Promise<{ status: string; videoUrl?: string; thumbnailUrl?: string }> {
-    const result = await this.tianyiCloudService.querySeedanceTask(taskId);
-    if (result.status === "succeeded" && result.videoUrl) {
-      if (this.isOssPublicUrl(result.videoUrl)) {
-        return { status: "succeeded", videoUrl: result.videoUrl };
-      }
-      const ossUrl = await this.uploadRemoteVideoToOss(result.videoUrl, taskId);
-      return { status: "succeeded", videoUrl: ossUrl };
-    }
-    if (result.status === "failed") {
-      return { status: "failed" };
-    }
-    return { status: "processing" };
-  }
-
   private async generateDoubao(
     options: VideoProviderRequestDto,
     apiKey: string,
-    modelVersion: SeedanceManagedModelVersion = "2.5"
+    modelVersion: SeedanceManagedModelVersion = "2.5",
+    tym?: "seedance" | "h3",
   ): Promise<VideoGenerationResult> {
     const normalizedPrompt =
       typeof options.prompt === "string" ? options.prompt.trim() : "";
@@ -3380,7 +3220,7 @@ export class VideoProviderService {
 
     for (const item of objectItems) {
       let url: string;
-      if (isSeedance2Model && item.volcAssetStatus === "active" && item.volcAssetId) {
+      if (!tym && isSeedance2Model && item.volcAssetStatus === "active" && item.volcAssetId) {
         const isValid = await this.validateVolcAssetId(item.volcAssetId);
         if (isValid) {
           url = `asset://${item.volcAssetId}`;
@@ -3401,7 +3241,9 @@ export class VideoProviderService {
         image_url: { url },
       };
 
-      if (isSeedance2Model || isSeedance25Model) {
+      if (tym && ["first_frame", "start_end"].includes(options.videoMode || "")) {
+        imageItem.role = index === 0 ? "first_frame" : "last_frame";
+      } else if (isSeedance2Model || isSeedance25Model) {
         imageItem.role = "reference_image";
       } else if (options.videoMode === "start-end2video") {
         imageItem.role = index === 0 ? "first_frame" : index === 1 ? "last_frame" : undefined;
@@ -3433,11 +3275,11 @@ export class VideoProviderService {
     const modelId = resolveSeedanceUpstreamModelId(modelVersion);
 
     const payload: Record<string, any> = {
-      model: modelId,
+      model: tym ? tymModelId(modelId) : modelId,
       content,
     };
 
-    if (typeof options.videoMode === "string" && options.videoMode.trim()) {
+    if (!tym && typeof options.videoMode === "string" && options.videoMode.trim()) {
       payload.video_mode = options.videoMode.trim();
     }
     if (typeof options.aspectRatio === "string" && options.aspectRatio.trim()) {
@@ -3469,17 +3311,31 @@ export class VideoProviderService {
       payload.generate_audio = options.generateAudio;
     }
 
-    this.logProviderPayload("doubao", payload);
+    const useH3 = tym === "h3";
+    const submission = useH3
+      ? {
+          model: "MiniMax-H3",
+          content,
+          ratio: content.some((item) => item.role === "first_frame" || item.role === "last_frame")
+            ? "adaptive"
+            : payload.ratio || "16:9",
+          resolution: String(options.resolution).toUpperCase() === "2K" ? "2K" : "768P",
+          duration: Math.min(15, Math.max(4, Math.round(options.duration || 5))),
+        }
+      : payload;
+    this.logProviderPayload("doubao", submission);
 
     const response = await fetchWithTimeout(
-      "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks",
+      useH3
+        ? tymOrigin() + "/v2/video_generation"
+        : `${tym ? tymOrigin() : "https://ark.cn-beijing.volces.com"}/api/v3/contents/generations/tasks`,
       {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(submission),
         timeout: DEFAULT_FETCH_TIMEOUT,
       }
     );
@@ -3501,23 +3357,32 @@ export class VideoProviderService {
     }
 
     const data = await response.json();
+    const taskId = useH3 ? data.task_id : data.id || data.platform_id;
+    if (tym && !taskId) throw new BadGatewayException("天亿马未返回视频任务 ID");
     return {
-      taskId: data.id || data.platform_id,
+      taskId: tym ? `tym-${tym}:${taskId}` : taskId,
       status: "queued",
     };
   }
 
-  private async queryDoubao(taskId: string, apiKey: string) {
+  private async queryDoubao(taskId: string, apiKey: string, tym?: "seedance" | "h3") {
     try {
+      const endpoint = tym === "h3"
+        ? tymOrigin() + "/v2/query/video_generation"
+        : `${tym ? tymOrigin() : "https://ark.cn-beijing.volces.com"}/api/v3/contents/generations/tasks`;
       const response = await fetchWithTimeout(
-        `https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/${taskId}`,
+        `${endpoint}/${encodeURIComponent(taskId)}`,
         {
           headers: { Authorization: `Bearer ${apiKey}` },
           timeout: QUERY_FETCH_TIMEOUT,
         }
       );
 
-      const data = await response.json();
+      if (tym && !response.ok) throw new BadGatewayException(`天亿马视频查询 HTTP ${response.status}`);
+      const result = await response.json();
+      const data = tym === "h3"
+        ? { ...result.task, content: { video_url: result.task?.content?.url } }
+        : result;
       this.logger.log(
         `🔍 Seedance 1.5 Pro任务状态查询: taskId=${taskId}, status=${data.status}`
       );
@@ -3534,7 +3399,7 @@ export class VideoProviderService {
         return { status: "succeeded", videoUrl: ossUrl };
       }
 
-      if (data.status === "failed") {
+      if (data.status === "failed" || (tym && data.status === "cancelled")) {
         this.logger.error(
           `❌ Seedance 1.5 Pro任务失败: taskId=${taskId}, error=${JSON.stringify(
             data.error || data.reason || data

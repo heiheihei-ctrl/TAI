@@ -4,8 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { IAIProvider } from './ai-provider.interface';
 import { Nano2Service } from '../services/nano2.service';
 import { TencentVodAigcService } from '../services/tencent-vod-aigc.service';
-import { TianyiCloudService } from '../services/tianyi-cloud.service';
-import { UpstreamImageUrlService } from '../services/upstream-image-url.service';
+import { generateTymImage, resolveTymImageModel } from '../services/tym-image';
 import { getToapisApiKey } from '../../utils/apimartHttpClient';
 import { isUpstreamImageTaskCompleted, isUpstreamImageTaskFailed } from '../../utils/upstreamImageTask.util';
 import { getDeploymentBrand } from '../../config/deployment-brand';
@@ -28,25 +27,15 @@ export class Nano2Provider implements IAIProvider {
     private readonly config: ConfigService,
     private readonly nano2Service: Nano2Service,
     private readonly tencentVodAigcService: TencentVodAigcService,
-    private readonly tianyiCloudService: TianyiCloudService,
-    private readonly upstreamImageUrl: UpstreamImageUrlService,
   ) {}
 
   async initialize(): Promise<void> {
     const apiKey = getToapisApiKey();
-    const linglongTianyi =
-      getDeploymentBrand() === 'linglong' && this.tianyiCloudService.isSeedanceConfigured();
-    this.available = !!apiKey || linglongTianyi;
-    this.logger.log(
-      `Nano2 provider initialized (ToAPIs=${!!apiKey}, linglong91model=${linglongTianyi}): ${
-        this.available ? 'available' : 'unavailable'
-      }`,
-    );
-    if (getDeploymentBrand() === 'linglong' && !linglongTianyi) {
-      this.logger.warn(
-        'DEPLOYMENT_BRAND=linglong 但 TIANYI_SEEDANCE_API_KEY 未配置；gpt-image-2 / Seedance 91model 将不可用',
+    const tymAvailable =
+      getDeploymentBrand() === 'linglong' && Boolean(
+        this.config.get<string>('TYM_OFFICIAL_API_KEY')?.trim() || this.config.get<string>('TYM_API_KEY')?.trim()
       );
-    }
+    this.available = Boolean(apiKey) || tymAvailable;
   }
 
   isAvailable(): boolean {
@@ -162,13 +151,10 @@ export class Nano2Provider implements IAIProvider {
     const isGptImage25 = isGptImage25Model(requestedModel);
     const isGptImage2Model = !isGptImage25 && this.isGptImage2Model(requestedModel);
 
-    // Linglong：gpt-image-2 走 91model.ai /v1/images/generations
-    if (
-      getDeploymentBrand() === 'linglong' &&
-      isGptImage2Model &&
-      !isGptImage25
-    ) {
-      return this.generateGptImage2ViaTianyi(request, requestedModel);
+    const tymModel = resolveTymImageModel('nano2', requestedModel);
+    if (tymModel) {
+      const image = await generateTymImage({ ...request, model: tymModel });
+      return { success: true, data: { ...image, metadata: { model: tymModel } } };
     }
 
     const userRoute = isGptImage25 ? 'normal' : this.resolveUserRoute(request.providerOptions);
@@ -424,110 +410,6 @@ export class Nano2Provider implements IAIProvider {
       success: false,
       error: { message: 'Nano2 image generation timeout after 15 minutes' },
     };
-  }
-
-  private async generateGptImage2ViaTianyi(
-    request: any,
-    _requestedModel: string,
-  ): Promise<any> {
-    const upstreamModel = this.tianyiCloudService.getGptImage2Model();
-
-    const aspectRatio =
-      typeof request.aspectRatio === 'string' && request.aspectRatio.trim()
-        ? request.aspectRatio.trim()
-        : typeof request.size === 'string' && request.size.trim()
-          ? request.size.trim()
-          : '1:1';
-    const resolution = this.normalizeResolution(
-      request.resolution || request.imageSize || '1K',
-      true,
-    );
-    const size = this.tianyiCloudService.resolveGptImage2Size(aspectRatio, resolution);
-
-    const rawImages: string[] = [];
-    const fromUrls = request.imageUrls || request.image_urls;
-    if (Array.isArray(fromUrls)) {
-      for (const item of fromUrls) {
-        if (typeof item === 'string' && item.trim()) rawImages.push(item.trim());
-      }
-    }
-    const resolvedImages =
-      rawImages.length > 0
-        ? await this.upstreamImageUrl.resolveHttpUrls(rawImages, {
-            uploadPrefix: 'ai/images/gpt-image-2-inputs',
-          })
-        : [];
-
-    // 91model 文档 curl 示例仅 model/prompt/n/size；勿默认透传 quality/response_format
-    this.logger.log(
-      `[Nano2/Image] linglong 91model gpt-image-2 size=${size}, images=${resolvedImages.length}`,
-    );
-
-    try {
-      const result = await this.tianyiCloudService.generateGptImage2({
-        prompt: request.prompt,
-        model: upstreamModel,
-        size,
-        n: 1,
-        images: resolvedImages,
-        mask:
-          typeof request.maskUrl === 'string'
-            ? request.maskUrl
-            : typeof request.mask_url === 'string'
-              ? request.mask_url
-              : typeof request.mask === 'string'
-                ? request.mask
-                : undefined,
-      });
-
-      const imageUrl =
-        typeof result.imageUrl === 'string' && /^https?:\/\//i.test(result.imageUrl.trim())
-          ? result.imageUrl.trim()
-          : null;
-      const imageData =
-        typeof result.imageData === 'string' && result.imageData.trim().length > 0
-          ? result.imageData.trim()
-          : null;
-
-      if (!imageUrl && !imageData) {
-        this.logger.error(
-          `[Nano2/Image] linglong gpt-image-2 parsed empty after upstream ok model=${result.model}`,
-        );
-        return {
-          success: false,
-          error: {
-            message:
-              'gpt-image-2 上游已成功但未解析出 imageUrl/imageData，请检查后端日志中的 payload keys',
-          },
-        };
-      }
-
-      return {
-        success: true,
-        data: {
-          imageData,
-          imageUrl,
-          textResponse: 'Image generated successfully',
-          metadata: {
-            ...(imageUrl ? { imageUrl } : {}),
-            provider: 'tianyi-91model',
-            aiProvider: 'nano2',
-            model: result.model,
-            route: 'linglong',
-            resolution,
-            size,
-            payloadKind: imageUrl ? 'url' : 'b64',
-          },
-        },
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error || 'gpt-image-2 failed');
-      this.logger.error(`[Nano2/Image] linglong gpt-image-2 failed: ${message}`);
-      return {
-        success: false,
-        error: { message },
-      };
-    }
   }
 
   async editImage(request: any): Promise<any> {

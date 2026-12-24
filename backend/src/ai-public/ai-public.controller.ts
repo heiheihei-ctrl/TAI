@@ -1,3 +1,5 @@
+import { getDeploymentBrand } from '../config/deployment-brand';
+import { tymNodeConfigs } from '../ai/services/tym-catalog';
 import { Body, Controller, Get, Post, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AiPublicService } from './ai-public.service';
@@ -302,7 +304,8 @@ export class AiPublicController {
   })
   async getNodeConfigs() {
     this.logger.log('📋 [PUBLIC] Node configs requested');
-    return this.nodeConfigService.getAllNodeConfigs();
+    const configs = await this.nodeConfigService.getAllNodeConfigs();
+    return getDeploymentBrand() === 'linglong' ? tymNodeConfigs(configs) : configs;
   }
 
   @Get('preset-prompts')
