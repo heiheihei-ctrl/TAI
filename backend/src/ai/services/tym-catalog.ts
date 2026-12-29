@@ -12,6 +12,7 @@ const globalIds = new Map([
 ]);
 
 export function tymModelId(id: string) {
+  if (id === 'kimi-3.1' || id === 'kimi-3.1-video') return 'kimi-k3.1-pro';
   return process.env.TYM_SITE === 'global' ? globalIds.get(id) ?? id : id;
 }
 
@@ -30,10 +31,13 @@ const GROUPS = [
   ['gptImage2', 'image', [
     ['gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst'],
     ['gpt-image-2.6-flare', 'GPT Image 2.6 Flare'],
+    ['glm-5.3', 'GLM 5.3'],
+    ['kimi-3.1', 'Kimi 3.1'],
   ]],
   ['nano2', 'image', [['gemini-nano-banana-2.1', 'Nano Banana 2.1']]],
   ['doubaoVideo', 'video', [
     ['MiniMax-H3', 'MiniMax H3'],
+    ['kimi-3.1-video', 'Kimi 3.1'],
     ['doubao-seedance-2-5-260628', 'Seedance 2.5'],
     ['doubao-seedance-2-0-260128', 'Seedance 2.0'],
   ]],
@@ -46,10 +50,15 @@ type Config = {
   serviceType?: string | null;
 };
 
+// A catalog entry alone does not establish support for a media endpoint.
+const pendingMedia = new Set(['glm-5.3', 'kimi-3.1', 'kimi-3.1-video']);
+
 export function buildTymNodes(configs: Config[], enabled: Set<string>, unreachable = new Set<string>()) {
   const nodes = GROUPS.map(([nodeKey, category, models], sortOrder) => {
     const base = configs.find((config) => config.nodeKey === nodeKey);
-    const tymModels = models.map(([id, label]) => ({
+    const tymModels = models.map(([id, label]) => pendingMedia.has(id) ? {
+      id, label, enabled: false, canGenerate: false, reason: 'unverified',
+    } : ({
       id, label, enabled: enabled.has(id),
       canGenerate: enabled.has(id) && !unreachable.has(id),
       ...(unreachable.has(id) ? { reason: 'unreachable' } : {}),
@@ -121,9 +130,14 @@ async function loadTymModels(entry: CatalogCache) {
 
 async function enabledTymModels(group: Group, key: string) {
   const configured = process.env[group + '_ENABLED_MODELS']?.trim();
-  if (configured) return {
-    models: new Set(configured.split(',').map((id) => id.trim())), unreachable: false,
-  };
+  if (configured) {
+    const ids = new Set(configured.split(',').map((id) => id.trim()));
+    if (ids.has('kimi-k3.1-pro')) {
+      ids.add('kimi-3.1');
+      ids.add('kimi-3.1-video');
+    }
+    return { models: ids, unreachable: false };
+  }
   const cacheKey = tymOrigin() + '/' + group;
   let entry = cache.get(cacheKey);
   if (!entry || entry.key !== key) {
@@ -158,13 +172,16 @@ export async function tymNodeConfigs(configs: Config[]) {
 }
 
 // Poll submitted jobs with their original group even if its catalog is temporarily unavailable.
-export function tymVideoPollingKey(route: 'seedance' | 'h3') {
+export function tymVideoPollingKey(route: 'seedance' | 'h3' | 'kimi') {
   const { key } = credential(route === 'seedance' ? 'TYM_SD_T' : 'TYM');
   if (!key) throw new ServiceUnavailableException('天亿马视频密钥未配置');
   return key;
 }
 
 export async function assertTymModelEnabled(id: string) {
+  if (pendingMedia.has(id)) {
+    throw new ServiceUnavailableException('天亿马尚未确认该模型的媒体生成接口，已暂停提交');
+  }
   const { group, key } = credential(groupFor(id));
   if (!key) throw new ServiceUnavailableException('天亿马模型密钥未配置');
   if (!knownIds.has(id)) throw new ForbiddenException('当前天亿马密钥未开通该模型');

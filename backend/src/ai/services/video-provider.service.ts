@@ -958,6 +958,10 @@ export class VideoProviderService {
   ): Promise<VideoGenerationResult> {
     assertActiveSeedanceRequest(options);
     const { provider } = options;
+    if ((options.vendorKey === "tym-kimi" || options.platformKey === "tym-kimi") &&
+        (provider !== "doubao" || getDeploymentBrand() !== "linglong")) {
+      throw new BadRequestException("Kimi 视频仅支持玲珑天亿马节点");
+    }
 
     if (provider === "doubao" && getDeploymentBrand() === "linglong") {
       return this.generateManagedSeedance(options);
@@ -1022,9 +1026,10 @@ export class VideoProviderService {
     provider: "kling" | "kling-2.6" | "kling-o3" | "vidu" | "viduq3-pro" | "doubao" | "omni-flash-ext",
     taskId: string
   ): Promise<{ status: string; videoUrl?: string; thumbnailUrl?: string }> {
-    const tymTask = /^(tym-seedance|tym-h3):(.+)$/.exec(taskId);
+    const tymTask = /^(tym-seedance|tym-h3|tym-kimi):(.+)$/.exec(taskId);
     if (provider === "doubao" && getDeploymentBrand() === "linglong") {
       if (!tymTask) return { status: "failed" };
+      if (tymTask[1] === "tym-kimi") return this.queryDoubao(tymTask[2], tymVideoPollingKey("kimi"), "kimi");
       const route = tymTask[1] === "tym-h3" ? "h3" : "seedance";
       return this.queryDoubao(tymTask[2], tymVideoPollingKey(route), route);
     }
@@ -1723,6 +1728,9 @@ export class VideoProviderService {
     if (options.provider !== "doubao" || getDeploymentBrand() !== "linglong") return;
     const { modelVersion } = this.resolveManagedSeedanceModel(options);
     const version = modelVersion === "2.0" || modelVersion === "2.0-fast" ? "2.0" : "2.5";
+    if (options.vendorKey === "tym-kimi" || options.platformKey === "tym-kimi") {
+      return { key: await assertTymModelEnabled("kimi-3.1-video"), version, route: "kimi" } as const;
+    }
     const seedance = String(options.vendorKey || options.platformKey || "").trim().toLowerCase() === "tym";
     const key = await assertTymModelEnabled(seedance ? resolveSeedanceUpstreamModelId(version) : "MiniMax-H3");
     return { key, version, route: seedance ? "seedance" : "h3" } as const;
@@ -3186,7 +3194,7 @@ export class VideoProviderService {
     options: VideoProviderRequestDto,
     apiKey: string,
     modelVersion: SeedanceManagedModelVersion = "2.5",
-    tym?: "seedance" | "h3",
+    tym?: "seedance" | "h3" | "kimi",
   ): Promise<VideoGenerationResult> {
     const normalizedPrompt =
       typeof options.prompt === "string" ? options.prompt.trim() : "";
@@ -3275,7 +3283,7 @@ export class VideoProviderService {
     const modelId = resolveSeedanceUpstreamModelId(modelVersion);
 
     const payload: Record<string, any> = {
-      model: tym ? tymModelId(modelId) : modelId,
+      model: tym === "kimi" ? tymModelId("kimi-3.1-video") : tym ? tymModelId(modelId) : modelId,
       content,
     };
 
@@ -3323,7 +3331,7 @@ export class VideoProviderService {
           duration: Math.min(15, Math.max(4, Math.round(options.duration || 5))),
         }
       : payload;
-    this.logProviderPayload("doubao", submission);
+    if (tym !== "kimi") this.logProviderPayload("doubao", submission);
 
     const response = await fetchWithTimeout(
       useH3
@@ -3335,6 +3343,7 @@ export class VideoProviderService {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
+        ...(tym === "kimi" ? { redirect: "error" as const } : {}),
         body: JSON.stringify(submission),
         timeout: DEFAULT_FETCH_TIMEOUT,
       }
@@ -3365,7 +3374,7 @@ export class VideoProviderService {
     };
   }
 
-  private async queryDoubao(taskId: string, apiKey: string, tym?: "seedance" | "h3") {
+  private async queryDoubao(taskId: string, apiKey: string, tym?: "seedance" | "h3" | "kimi") {
     try {
       const endpoint = tym === "h3"
         ? tymOrigin() + "/v2/query/video_generation"
@@ -3373,6 +3382,7 @@ export class VideoProviderService {
       const response = await fetchWithTimeout(
         `${endpoint}/${encodeURIComponent(taskId)}`,
         {
+          ...(tym === "kimi" ? { redirect: "error" as const } : {}),
           headers: { Authorization: `Bearer ${apiKey}` },
           timeout: QUERY_FETCH_TIMEOUT,
         }
@@ -3384,7 +3394,7 @@ export class VideoProviderService {
         ? { ...result.task, content: { video_url: result.task?.content?.url } }
         : result;
       this.logger.log(
-        `🔍 Seedance 1.5 Pro任务状态查询: taskId=${taskId}, status=${data.status}`
+        `🔍 ${tym === "kimi" ? "Kimi 3.1" : "Seedance"}任务状态查询: taskId=${taskId}, status=${data.status}`
       );
 
       if (data.status === "succeeded") {

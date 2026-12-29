@@ -49,7 +49,7 @@ type NodeData = {
   googleImageSearch?: boolean;
   model?: string;
   modelProvider?: string;
-  linglongImageModel?: "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst";
+  linglongImageModel?: "glm-5.3" | "kimi-3.1" | "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst";
   maxReferenceImages?: number;
   nodeConfigKey?: string;
   nodeConfigNameZh?: string;
@@ -256,6 +256,9 @@ function Nano2NodeInner({ id, data, selected }: Props) {
 
   const resolvedNodeType = inferNanoImageNodeType(metadata, data, defaultData);
   const titleEn =
+    data.linglongImageModel === "glm-5.3" || data.linglongImageModel === "kimi-3.1" ? lt("图像生成", "Image generation") :
+    data.linglongImageModel === "gpt-image-2.6-flare" ? "GPT Image 2.6 Flare" :
+    data.linglongImageModel === "gpt-image-2.6-sunburst" ? "GPT Image 2.6 Sunburst" :
     data.nodeConfigNameEn ||
     (isGptImage25Node ? "GPT-Image-2.5" : resolvedNodeType === "gptImage2" ? "GPT-Image-2" : "Nano2");
   const resolvedProvider =
@@ -302,6 +305,7 @@ function Nano2NodeInner({ id, data, selected }: Props) {
     "1K";
   const isGptImage2Node = resolvedNodeType === "gptImage2";
   const isLinglongGptImage = isGptImage2Node && isLinglongRestrictedPalette();
+  const pendingImage = isLinglongGptImage && (data.linglongImageModel === "glm-5.3" || data.linglongImageModel === "kimi-3.1");
   const showGptImage2QualitySelector = isGptImage2Node && !isLinglongGptImage;
   const gptImage2QualityOptions =
     isGptImage25Node ? GPT_IMAGE_25_QUALITY_OPTIONS : bananaImageRoute === "stable"
@@ -691,19 +695,19 @@ function Nano2NodeInner({ id, data, selected }: Props) {
         <div style={{ display: "flex", gap: 6 }}>
           <button
             onClick={onRun}
-            disabled={status === "running"}
+            disabled={pendingImage || status === "running"}
             className='run-btn-with-credit'
             style={{
               fontSize: 12,
               padding: "4px 8px",
-              background: status === "running" ? "#e5e7eb" : "#111827",
+              background: pendingImage || status === "running" ? "#e5e7eb" : "#111827",
               color: "#fff",
               borderRadius: 6,
               border: "none",
-              cursor: status === "running" ? "not-allowed" : "pointer",
+              cursor: pendingImage || status === "running" ? "not-allowed" : "pointer",
             }}
           >
-            {status === "running" ? (
+            {pendingImage ? lt("暂停","Paused") : status === "running" ? (
               <span className='run-text-trigger'>Running...</span>
             ) : (
               <>
@@ -916,17 +920,19 @@ function Nano2NodeInner({ id, data, selected }: Props) {
         </div>
       ) : null}
 
+      {pendingImage && <div role="status" className="mb-2 text-xs">{lt("原模型已下架，请重新选择。", "Select a replacement model.")}</div>}
       {isLinglongGptImage && (
         <label className="mb-2 block text-xs">
           {lt("图像模型", "Image model")}
           <select
             className="nodrag mt-1 block w-full rounded border px-2 py-1"
-            value={data.linglongImageModel ??
+            value={pendingImage ? "" : data.linglongImageModel ??
               (bananaImageRoute === "stable" ? "gpt-image-2.6-sunburst" : "gpt-image-2.6-flare")}
             onChange={(event) => window.dispatchEvent(new CustomEvent("flow:updateNodeData", {
               detail: { id, patch: { linglongImageModel: event.target.value } },
             }))}
           >
+            {pendingImage && <option disabled value="">{lt("请选择模型", "Select a model")}</option>}
             <option value="gpt-image-2.6-flare">GPT Image 2.6 Flare</option>
             <option value="gpt-image-2.6-sunburst">GPT Image 2.6 Sunburst</option>
           </select>

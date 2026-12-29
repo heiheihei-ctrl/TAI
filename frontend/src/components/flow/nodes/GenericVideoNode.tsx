@@ -72,7 +72,7 @@ type Props = {
     klingModel?: "kling-v2-1" | "kling-v2-6" | "kling-v3-0";
     viduModel?: ViduModel;
     seedanceModel?: SeedanceModel;
-    linglongVideoModel?: "seedance" | "minimax-h3";
+    linglongVideoModel?: "kimi-3.1" | "seedance" | "minimax-h3";
     seedanceMode?: SeedanceMode;
     mode?: "std" | "pro";
     sound?: boolean | string;
@@ -435,8 +435,9 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
     areConnectionStatsEqual
   );
   const provider = data.provider || "kling";
+  const isKimiVideo = provider === "doubao" && data.linglongVideoModel === "kimi-3.1";
   const isLinglongH3 = provider === "doubao" && isLinglongRestrictedPalette() &&
-    data.linglongVideoModel !== "seedance";
+    data.linglongVideoModel !== "seedance" && data.linglongVideoModel !== "kimi-3.1";
   const nodeConfigMetadata =
     data.nodeConfigMetadata && typeof data.nodeConfigMetadata === "object"
       ? (data.nodeConfigMetadata as Record<string, any>)
@@ -614,12 +615,13 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
     ? PROVIDER_CONFIG.kling
     : PROVIDER_CONFIG[provider] || PROVIDER_CONFIG["kling"];
   const displayTitle = React.useMemo(() => {
+    if (isKimiVideo) return lt("视频生成", "Video generation");
     if (isLinglongH3) return "MiniMax H3";
     const enTitle = typeof data.nodeConfigNameEn === "string" && data.nodeConfigNameEn.trim()
       ? data.nodeConfigNameEn.trim()
       : providerInfo.name;
     return stripVideoGenerationSuffix(enTitle) || providerInfo.name;
-  }, [data.nodeConfigNameEn, isLinglongH3, providerInfo.name]);
+  }, [lt, data.nodeConfigNameEn, isKimiVideo, isLinglongH3, providerInfo.name]);
   const supportedModels = React.useMemo(
     () =>
       Array.isArray(nodeConfigMetadata.supportedModels)
@@ -1437,7 +1439,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
           : "seedance-2.0";
       const currentManagedKey =
         typeof data.managedModelKey === "string" ? data.managedModelKey.trim() : "";
-      const vendor = isLinglongH3 ? "tym-h3" : "tym";
+      const vendor = data.linglongVideoModel === "kimi-3.1" ? "tym-kimi" : isLinglongH3 ? "tym-h3" : "tym";
       if (currentVendor === vendor && data.platformKey === vendor && currentManagedKey === expectedManagedKey) return;
       window.dispatchEvent(
         new CustomEvent("flow:updateNodeData", {
@@ -1459,7 +1461,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
       !isLinglongRestrictedPalette() &&
       provider === "doubao" &&
       typeof data.vendorKey === "string" &&
-      ["tianyi", "tym", "tym-h3"].includes(data.vendorKey.trim().toLowerCase())
+      ["tianyi", "tym", "tym-h3", "tym-kimi"].includes(data.vendorKey.trim().toLowerCase())
     ) {
       if (!managedRoutesMetadata || managedRoutesMetadata.vendors.length === 0) {
         window.dispatchEvent(
@@ -2568,8 +2570,8 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
             className="tanva-video-header-btn tanva-video-header-run run-btn-with-credit"
             onClick={onRun}
             onMouseDown={handleButtonMouseDown}
-            disabled={data.status === "running" || (seedanceQuoteUnavailable && !quoteFailed)}
-            title={seedanceQuoteUnavailable ? lt("正在获取积分报价，暂不可运行", "Waiting for a credit quote") : undefined}
+            disabled={isKimiVideo || data.status === "running" || (seedanceQuoteUnavailable && !quoteFailed)}
+            title={isKimiVideo ? "原模型已下架" : seedanceQuoteUnavailable ? lt("正在获取积分报价，暂不可运行", "Waiting for a credit quote") : undefined}
             data-flow-onboarding={
               isOnboardingKlingRunTarget ? "kling-run-button" : undefined
             }
@@ -2591,7 +2593,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
               gap: 0,
             }}
             >
-              {data.status === "running" ? (
+              {isKimiVideo ? "暂停" : data.status === "running" ? (
                 <span className="run-text-trigger">Running...</span>
               ) : (
                 <>
@@ -2766,6 +2768,11 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
       )}
 
       {/* 妯″瀷閫夋嫨 */}
+      {isKimiVideo ? (
+        <div role="status" style={{ marginBottom: 10, fontSize: 13, lineHeight: 1.6 }}>
+          <div>{lt("原模型已下架，请添加其他视频节点。", "This model was removed. Add another video node.")}</div>
+        </div>
+      ) : <>
       {(isUnifiedKlingNode || provider === "vidu" || provider === "viduq3-pro" ||
         (provider === "doubao" && !isLinglongH3)) && (
         <div
@@ -3564,6 +3571,7 @@ function GenericVideoNodeInner({ id, data, selected }: Props) {
         </div>
       )}
 
+      </>}
       <div
         className="flow-node-fill-region"
         style={{

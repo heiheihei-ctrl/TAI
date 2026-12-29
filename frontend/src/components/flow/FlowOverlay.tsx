@@ -16180,6 +16180,9 @@ function FlowInner() {
         }
         const isSeedanceNode = provider === "doubao";
         const isOmniFlashExtNode = normalizedVideoNodeType === "omniFlashExtVideo";
+        if (rawNodeData.linglongVideoModel === "kimi-3.1" || rawNodeData.vendorKey === "tym-kimi") {
+          throw new Error("原视频模型已下架，请添加其他视频节点");
+        }
         let seedanceModelForRequest = normalizeSeedanceModelValue(
           rawNodeData.seedanceModel ||
             (normalizedVideoNodeType === "seedance20Video"
@@ -16201,7 +16204,7 @@ function FlowInner() {
         const isSeedance20Request = isSeedance20ModelValue(seedanceModelForRequest);
         const isSeedance2FamilyRequest = isSeedance20Request || isSeedance25Request;
         const isTymH3 = isSeedanceNode && isLinglongRestrictedPalette() &&
-          rawNodeData.linglongVideoModel !== "seedance";
+          rawNodeData.linglongVideoModel !== "seedance" && rawNodeData.linglongVideoModel !== "kimi-3.1";
         const seedanceFamilyLabel = isTymH3 ? "MiniMax H3" : isSeedance25Request ? "Seedance 2.5" : "Seedance 2.0";
         let seedanceMode = isSeedanceNode ? inferSeedanceMode(node) : undefined;
         // 玲珑：有图走参考/图生，无图走文生（2.x 用全能参考；勿卡在 1.5 的 image 模式）
@@ -19448,6 +19451,9 @@ function FlowInner() {
           const useLinglongGateway = isLinglongRestrictedPalette() &&
             (node.type === "nano2" || isLinglongGptImage2);
           const linglongImageModel = nodeData.linglongImageModel;
+          if (linglongImageModel === "glm-5.3" || linglongImageModel === "kimi-3.1") {
+            throw new Error("原生图模型已下架，请重新选择");
+          }
           const gatewayModel = isLinglongGptImage2
             ? linglongImageModel === "gpt-image-2.6-sunburst" ||
                 linglongImageModel === "gpt-image-2.6-flare"
@@ -22266,7 +22272,7 @@ function FlowInner() {
           runtimeNodeData.managedModelKey =
             resolveSeedanceManagedModelKey(normalizedSeedanceModel);
           if (isLinglongRestrictedPalette()) {
-            const vendor = runtimeNodeData.linglongVideoModel === "seedance" ? "tym" : "tym-h3";
+            const vendor = runtimeNodeData.linglongVideoModel === "kimi-3.1" ? "tym-kimi" : runtimeNodeData.linglongVideoModel === "seedance" ? "tym" : "tym-h3";
             runtimeNodeData.vendorKey = vendor;
             runtimeNodeData.platformKey = vendor;
           } else {
@@ -24644,7 +24650,9 @@ function FlowInner() {
                           const isSeedancePaletteNode = (
                             VIDEO_SEEDANCE_PALETTE_KEYS as readonly string[]
                           ).includes(config.nodeKey);
-                          const statusBadge = config.metadata?.tymReason === "unreachable"
+                          const statusBadge = config.metadata?.tymReason === "unverified"
+                            ? lt("接口待确认", "Unverified")
+                            : config.metadata?.tymReason === "unreachable"
                             ? lt("平台连接失败", "Connection failed")
                             : config.metadata?.tymUnavailable
                               ? lt("未开通", "Unavailable")

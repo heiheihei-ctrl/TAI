@@ -5482,7 +5482,9 @@ export class AiController {
         : {}),
     });
     const billingModel =
-      effectiveDto.managedModelKey ||
+      getDeploymentBrand() === 'linglong' && effectiveDto.provider === 'doubao' &&
+      (effectiveDto.vendorKey === 'tym-kimi' || effectiveDto.platformKey === 'tym-kimi')
+        ? 'kimi-3.1' : effectiveDto.managedModelKey ||
       effectiveDto.klingModel ||
       effectiveDto.viduModelVariant ||
       effectiveDto.viduModel ||

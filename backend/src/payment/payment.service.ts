@@ -211,6 +211,9 @@ export class PaymentService implements OnModuleInit {
     const wechatSerialNo = this.configService.get<string>('WECHAT_SERIAL_NO');
     const wechatApiV3Key = this.configService.get<string>('WECHAT_API_V3_KEY');
     this.wechatApiV3Key = wechatApiV3Key?.trim() || null;
+    if (wechatMchId && !this.wechatApiV3Key) {
+      this.logger.warn('WECHAT_API_V3_KEY missing: encrypted payment notifications cannot be decoded');
+    }
 
     if (wechatMchId && wechatPrivateKey && wechatAppId) {
       try {
@@ -537,11 +540,6 @@ export class PaymentService implements OnModuleInit {
         ? metadata.teamId.trim()
         : null;
 
-    await this.prisma.paymentOrder.updateMany({
-      where: { userId, status: PaymentStatus.PENDING },
-      data: { status: PaymentStatus.CANCELLED },
-    });
-
     const orderNo = this.generateOrderNo();
     const expiredAt = new Date(Date.now() + 5 * 60 * 1000);
 
@@ -627,11 +625,6 @@ export class PaymentService implements OnModuleInit {
       throw new BadRequestException('充值积分与金额不匹配');
     }
 
-    await this.prisma.paymentOrder.updateMany({
-      where: { userId, status: PaymentStatus.PENDING },
-      data: { status: PaymentStatus.CANCELLED },
-    });
-
     const orderNo = this.generateOrderNo();
     const expiredAt = new Date(Date.now() + 5 * 60 * 1000);
     const jsapiPayParams = await this.generateWechatJsapiPayParams(
@@ -700,11 +693,6 @@ export class PaymentService implements OnModuleInit {
     if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
       throw new BadRequestException('会员订单金额无效');
     }
-
-    await this.prisma.paymentOrder.updateMany({
-      where: { userId, status: PaymentStatus.PENDING },
-      data: { status: PaymentStatus.CANCELLED },
-    });
 
     const orderNo = this.generateOrderNo();
     const expiredAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -949,7 +937,7 @@ export class PaymentService implements OnModuleInit {
       const expectedAmount = Number(order.amount);
       if (
         this.isWechatSuccessStatus(wechatTrade.status) &&
-        this.isAmountMatched(expectedAmount, wechatTrade.totalAmount)
+        (wechatTrade.totalAmount === expectedAmount && !!wechatTrade.transactionId)
       ) {
         await this.processPaymentSuccess(order.id, userId, order.credits, {
           tradeNo: wechatTrade.transactionId,
@@ -1033,6 +1021,9 @@ export class PaymentService implements OnModuleInit {
 
       // SDK 标准返回: { status, data, errRaw, error }
       const payload = result?.data && typeof result.data === 'object' ? result.data : result;
+      if (payload?.trade_state === 'SUCCESS' && payload.out_trade_no !== orderNo) {
+        throw new Error('Wechat order number mismatch');
+      }
       const totalInCents = this.toNumber(payload?.amount?.total);
       const tradeState =
         typeof payload?.trade_state === 'string'
@@ -1081,6 +1072,8 @@ export class PaymentService implements OnModuleInit {
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const policy = await this.businessPolicyService.getMembershipCreditPolicy();
+      // Serialize callback, polling and reconciliation before checking paid status.
+      await tx.$queryRaw`SELECT id FROM "PaymentOrder" WHERE id = ${orderId} FOR UPDATE`;
       const currentOrder = await tx.paymentOrder.findUnique({ where: { id: orderId } });
       if (!currentOrder) return;
 
@@ -1187,8 +1180,10 @@ export class PaymentService implements OnModuleInit {
       }
       let account = await tx.creditAccount.findUnique({ where: { userId } });
       if (!account) account = await tx.creditAccount.create({ data: { userId, balance: 0, totalEarned: 0 } });
-      const newBalance = account.balance + credits;
-      await tx.creditAccount.update({ where: { id: account.id }, data: { balance: newBalance, totalEarned: account.totalEarned + credits } });
+      const { balance: newBalance } = await tx.creditAccount.update({
+        where: { id: account.id },
+        data: { balance: { increment: credits }, totalEarned: { increment: credits } },
+      });
       const creditLot = await tx.creditLot.create({
         data: buildRechargeCreditLotData({
           accountId: account.id,
@@ -1215,8 +1210,9 @@ export class PaymentService implements OnModuleInit {
           accountId: account.id,
           type: TransactionType.EARN,
           amount: credits,
-          balanceBefore: account.balance,
+          balanceBefore: newBalance - credits,
           balanceAfter: newBalance,
+          orderId: currentOrder.id,
           description: `充值`,
           creditLotId: creditLot.id,
           metadata: {
@@ -1390,7 +1386,7 @@ export class PaymentService implements OnModuleInit {
           const wechatTrade = await this.queryWechatTradeStatus(order.orderNo);
           if (
             this.isWechatSuccessStatus(wechatTrade.status) &&
-            this.isAmountMatched(expectedAmount, wechatTrade.totalAmount)
+            (wechatTrade.totalAmount === expectedAmount && !!wechatTrade.transactionId)
           ) {
             await this.processPaymentSuccess(order.id, userId, order.credits, {
               tradeNo: wechatTrade.transactionId,
@@ -1521,7 +1517,7 @@ export class PaymentService implements OnModuleInit {
       const expectedAmount = Number(order.amount);
       if (
         this.isWechatSuccessStatus(wechatTrade.status) &&
-        this.isAmountMatched(expectedAmount, wechatTrade.totalAmount)
+        (wechatTrade.totalAmount === expectedAmount && !!wechatTrade.transactionId)
       ) {
         await this.processPaymentSuccess(order.id, order.userId, order.credits, {
           tradeNo: wechatTrade.transactionId,
@@ -1564,6 +1560,48 @@ export class PaymentService implements OnModuleInit {
       credits: latestOrder?.status === PaymentStatus.PAID ? latestOrder.credits : 0,
       userId: order.userId,
     };
+  }
+
+  private reconcilingWechat = false;
+  private wechatCursor = '';
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async reconcileWechatRecharges() {
+    const enabled = process.env.WECHAT_RECONCILE_ENABLED ?? String(process.env.NODE_ENV === 'production');
+    if (enabled !== 'true' || !this.wechatPay || this.reconcilingWechat) return;
+    this.reconcilingWechat = true;
+    try {
+      // Rotate through recent orders even if the client never returns.
+      const orders = await this.prisma.paymentOrder.findMany({
+        where: {
+          orderType: 'recharge',
+          paymentMethod: PaymentMethod.WECHAT,
+          status: { in: [PaymentStatus.PENDING, PaymentStatus.EXPIRED, PaymentStatus.CANCELLED] },
+          createdAt: { gte: new Date(Date.now() - 72 * 3600000) },
+          ...(this.wechatCursor ? { orderNo: { gt: this.wechatCursor } } : {}),
+        },
+        orderBy: { orderNo: 'asc' },
+        take: 30,
+      });
+      for (const order of orders) {
+        try {
+          const trade = await this.queryWechatTradeStatus(order.orderNo);
+          if (!this.isWechatSuccessStatus(trade.status) || !trade.transactionId ||
+              trade.totalAmount !== Number(order.amount) || !trade.paidAt) continue;
+          await this.processPaymentSuccess(order.id, order.userId, order.credits, {
+            tradeNo: trade.transactionId,
+            paidAt: trade.paidAt,
+            paymentMethod: PaymentMethod.WECHAT,
+            source: 'wechat_scheduled_reconcile',
+          });
+        } catch (error) {
+          this.logger.error(`Wechat reconciliation failed: ${order.orderNo}`, error);
+        }
+      }
+      this.wechatCursor = orders.length === 30 ? orders[29].orderNo : '';
+    } finally {
+      this.reconcilingWechat = false;
+    }
   }
 
   async cleanupExpiredOrders() {
@@ -1734,7 +1772,7 @@ export class PaymentService implements OnModuleInit {
       }
 
       const expectedAmount = Number(order.amount);
-      if (!this.isAmountMatched(expectedAmount, wechatTrade.totalAmount)) {
+      if (!(wechatTrade.totalAmount === expectedAmount && !!wechatTrade.transactionId)) {
         this.logger.error(
           `微信回调金额不一致: orderNo=${outTradeNo}, expected=${expectedAmount}, actual=${String(wechatTrade.totalAmount)}`,
         );

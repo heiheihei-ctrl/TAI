@@ -4,7 +4,7 @@ import { getDeploymentBrand } from '../../config/deployment-brand';
 import { assertTymModelEnabled, tymModelId, tymOrigin } from './tym-catalog';
 
 const NANO_BANANA_MODEL = 'gemini-nano-banana-2.1';
-const GPT_IMAGE_MODELS = ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'] as const;
+const GPT_IMAGE_MODELS = ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'glm-5.3', 'kimi-3.1'] as const;
 const SEEDREAM_MODELS = ['doubao-seedream-5-0-pro-260628', 'doubao-seedream-4-5-251128'] as const;
 const IMAGE_DATA_URL = /^data:(image\/[\w.+-]+);base64,(.+)$/s;
 
@@ -31,6 +31,10 @@ export function isTymImageModel(model: unknown) {
 }
 
 export function resolveTymImageModel(provider: string, model?: string): string | undefined {
+  if (model === 'glm-5.3' || model === 'kimi-3.1') {
+    if (getDeploymentBrand() !== 'linglong') throw new BadRequestException('仅限玲珑节点');
+    return model;
+  }
   if (getDeploymentBrand() !== 'linglong') return undefined;
   if (provider === 'seedream5') return SEEDREAM_MODELS[1];
   if (provider === 'seedream5Pro') return SEEDREAM_MODELS[0];
@@ -97,6 +101,9 @@ function extractImage(data: ImageResponse) {
 export async function generateTymImage(request: ImageRequest) {
   if (!isTymImageModel(request.model)) throw new BadRequestException('请使用天亿马图片模型');
   const apiKey = await assertTymModelEnabled(request.model);
+  if ((request.model === 'glm-5.3' || request.model === 'kimi-3.1') && getDeploymentBrand() !== 'linglong') {
+    throw new BadRequestException('仅限玲珑节点');
+  }
   const isGemini = request.model === NANO_BANANA_MODEL;
   const isSeedream = SEEDREAM_MODELS.some((model) => model === request.model);
   const url = new URL(
@@ -118,7 +125,7 @@ export async function generateTymImage(request: ImageRequest) {
         response_format: 'url',
         watermark: false,
       }
-    : await buildGptPayload(request);
+    : await buildGptPayload({ ...request, model: tymModelId(request.model) });
 
   const response = await fetch(url, {
     method: 'POST',

@@ -1,6 +1,6 @@
 import type { NodeConfig } from '@/services/nodeConfigService';
 
-type TymModel = { id: string; label: string; enabled: boolean; reason?: 'unreachable' };
+type TymModel = { id: string; label: string; enabled: boolean; reason?: 'unreachable' | 'unverified' };
 
 function modelDefaults(key: string, id: string) {
   if (key === 'textChat') return { linglongTextModel: id };
@@ -22,7 +22,8 @@ function modelDefaults(key: string, id: string) {
 export function expandTymCards(config: NodeConfig): NodeConfig[] {
   const models: TymModel[] | undefined = config.metadata?.tymModels;
   if (!Array.isArray(models)) return [config];
-  return models.map(({ id, label, enabled, reason }) => ({
+  const available = models.filter(({ id }) => !['glm-5.3', 'kimi-3.1', 'kimi-3.1-video'].includes(id));
+  return available.map(({ id, label, enabled, reason }) => ({
     ...config,
     nameEn: label,
     nameZh: '天亿马',
@@ -30,6 +31,7 @@ export function expandTymCards(config: NodeConfig): NodeConfig[] {
     status: enabled ? config.status : 'coming_soon',
     metadata: {
       ...config.metadata,
+      tymModels: available,
       tymId: id,
       tymUnavailable: !enabled,
       tymReason: reason,
